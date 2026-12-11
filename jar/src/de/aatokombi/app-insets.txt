@@ -11,6 +11,8 @@
 #           hide = insets that leave the app no room for its cards
 # guide     the line is only for the time of route guidance
 # The most specific line wins (template, then guide); the app's lines win over the default lines.
+# Lines saved in the menu's Insets screen go to a block at the end of the table on the unit; a new
+# build replaces only the lines above it, "Restore the default table" removes it.
 
 default narrow  140 260 460 460
 default medium  140 260 400 400
