@@ -115,6 +115,32 @@ library into a harmless process (`LD_PRELOAD=... KB_DM_CHECK=1 ls`) and reads it
 installer's decisions); on a unit it is new - if it refuses a unit where the hook is known to work,
 that is a bug in the check, and `FORCE=1` is the way round it.
 
+## Two kinds of AID: 10.25" and 12.3"
+
+The same head unit and firmware drive two Active Info Displays, and DisplayManager encodes the
+cluster map for each in its own size: the 10.25" AID (`…920790…`) gets 1024×384 cropped to
+1010×376, the older 12.3" AID (`…920791…`) gets 800×480. DisplayManager decides it once
+at its start from persistence (namespace `0x01b200e0`, key `0x6a`, byte 2: which Screen display is the
+cluster - display 6 on the 10.25" AID, display 7 otherwise).
+
+The hook reads the size from the stock encoder's SPS (`src/sps_info.h`, log line `stock stream ...`)
+and keeps it in `/tsd/var/aatokombi/cluster-res` (`800x480` or `1010x376`, written only when it
+changes). libgal reads that file at each connection:
+
+| | 10.25" AID (no file, or `1010x376`) | 12.3" AID (`800x480`) |
+|---|---|---|
+| phone's stream | 1280×720, the 1010×376 middle shown | 800×480, shown whole |
+| window on the cluster display | 1010×376 | 800×480 |
+| insets file / table | `insets-1280` / `app-insets` | `insets-800` / `app-insets-800` |
+| build's table | `jar/src/de/aatokombi/app-insets.txt` | `jar/src/de/aatokombi/app-insets-800.txt` |
+
+When the hook learns the cluster only after the phone has connected (the first start with the mod,
+or another cluster fitted), libgal reconnects the phone once (`res_bye` in the probe file).
+On the 12.3" AID the cluster is Screen display 7 and the AA window is `DispId[DISPLAYABLE_MAP]Clone2`
+(`Clone1`, display 6, on the 10.25" AID). With the debug log on (GEM: AAtoKombi -> Tools -> Debug log) the hook writes `scr:` lines - every Screen display and
+every DisplayManager window `DispId[...]` with its display, position, size and source rectangle -
+3 s after the stock encoder's first SPS and after each start of the AA map.
+
 ## Per-app insets (navigation app detection)
 
 Navigation apps draw their cards in different places, so one set of content insets does not suit
@@ -172,6 +198,8 @@ waze      150 260 470 470                   # no template: for all four
   frames (`shim/src/cluster_video_shm.h`, host test `tests/ring`). Version 3 had 24 fixed slots of
   250 000 bytes, too small for the decode mode's key frames. libgal and libkb_dm.so of different
   versions do not talk to each other (stock map); install them together.
+- Threads of ours are named for `pidin`: `kb_dec` (decode mode), `kb_px`, `kb_nav`, `kb_aid`,
+  `kb_keys`, `kb_scr` (DisplayManager's own are only numbered).
 - Log: `/dev/shmem/aatokombi-dm.log` (at 64 KB it becomes `aatokombi-dm.log.1` and a new one starts). Counters (`rd_frames`, `rd_state`, ring waits) also appear in
   libgal's `/dev/shmem/aa_cluster_probe`.
 - Frame capture (DEBUG builds: while `/dev/shmem/aa_debug` exists): the first 90 access units of

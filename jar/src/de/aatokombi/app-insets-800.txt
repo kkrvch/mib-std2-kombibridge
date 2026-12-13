@@ -1,0 +1,16 @@
+# AAtoKombi default table: the next build replaces it on the unit. Delete this line to keep your own edits.
+#
+# The 12.3-inch Active Info Display (800x480 cluster map): insets of Android Auto's map
+# on the cluster, per navigation app, in pixels of the phone's 800x480 frame, which the cluster shows
+# whole. Installed to /tsd/var/aatokombi/app-insets-800; used instead of app-insets when the head unit
+# has found this cluster (/tsd/var/aatokombi/cluster-res says 800x480).
+#
+#   <app> [hide|narrow|medium|wide] [guide] top bottom left right
+#
+# Same format and rules as app-insets.txt. The top inset keeps the cards clear of the cluster's
+# top border; lines for each app can be added the same way as in app-insets.txt.
+
+default narrow   50  35 260 260
+default medium   50  35 210 210
+default wide     75  35   0   0
+default hide      0 479 399 400

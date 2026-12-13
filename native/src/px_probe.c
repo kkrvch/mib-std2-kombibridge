@@ -23,7 +23,7 @@
  * Which display is the cluster is NOT known: screenshot picks one by its ID (property 87) or TYPE
  * (47). So the first copy of each stream saves EVERY display (aa_px_d<id>.raw) and the log lists
  * index, ID, type and size of each; the copies compared later come from "disp <ID>" in the px-probe
- * file, else from the first display that is not 800x480 (the unit's own screen), else the first.
+ * file, else from the cluster display (px_is_cluster), else the first.
  * The px-probe file can still override the numbers: "ctx 8 count 59 displays 60 disp 2 fmt 8
  * usage 10" (any subset, any order). Screen's answers are checked before they are used, and every
  * property is read into a buffer far larger than it needs.
@@ -84,6 +84,20 @@ static int px_have_last;                      /* 0: next copy is kept whatever i
 static unsigned px_kept_ms;                   /* when the last copy was kept */
 
 struct px_cfg { int ctx, count, displays, disp, fmt, usage; };
+
+/*
+ * Is this display the cluster? On the 10.25" AID (or unknown): the first display that is not
+ * 800x480 (the unit's own screen is 800x480). On the 12.3" AID the cluster display is 800x480 too:
+ * DisplayManager then makes the display with ID 7 the cluster (ID 6 on the 10.25" AID; its choice
+ * from persistence, cluster_res.c).
+ */
+#define PX_AID1_CLUSTER_ID 7
+static int px_cluster_kind;                   /* cluster_res_kind() at the start of the stream */
+static int px_is_cluster(int id, int w, int h)
+{
+    if (px_cluster_kind == 1) return id == PX_AID1_CLUSTER_ID;
+    return w != PX_MAIN_W || h != PX_MAIN_H;
+}
 
 static unsigned px_errno(void) { return px_errno_ptr ? (unsigned)*px_errno_ptr() : 0xffffffffu; }
 
@@ -255,7 +269,7 @@ static int px_probe_once(void)
             px_logn("px: display (index id type w h)", v, 5);
         }
         if (!good) continue;
-        if (c.disp >= 0 ? id == c.disp : (dsel < 0 && (dw != PX_MAIN_W || dh != PX_MAIN_H))) dsel = k;
+        if (c.disp >= 0 ? id == c.disp : (dsel < 0 && px_is_cluster(id, dw, dh))) dsel = k;
         if (first) {                               /* the first copy of a stream: every display */
             char name[48], *o;
             void *p2; uint8_t *q2; int s2;
@@ -340,6 +354,7 @@ static void *px_thread(void *arg)
         if (!t0 || kv->generation != gen) {          /* a new stream (the phone's Start): start over */
             gen = kv->generation;
             t0 = now | 1u; next = now + PX_FIRST_MS; failed = 0; px_listed = 0; px_have_last = 0;
+            px_cluster_kind = cluster_res_kind();
             continue;
         }
         if (failed || (int)(now - next) < 0) continue;
@@ -353,5 +368,5 @@ static void *px_thread(void *arg)
 static void px_start(void)
 {
     int t;
-    if (pthread_create(&t, NULL, px_thread, NULL) != 0) LOG("px: thread not started");
+    if (pthread_create(&t, NULL, px_thread, NULL) != 0) LOG("px: thread not started"); else thread_name(t, "kb_px");
 }

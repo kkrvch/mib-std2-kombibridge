@@ -3,14 +3,17 @@
  * The libgal (mode 1 in the shared memory) asks the phone for 1280x720 and crops its SPS to the
  * 1010x376 middle. Here, in DisplayManager, the stream is played with mm-renderer - the way the SAL
  * plays Android Auto's main video - into a window that DisplayManager manages as the cluster map:
- * group "DisplayManagerWindowGroup", id "DispId[DISPLAYABLE_MAP]Clone1" (DisplayManager decodes
- * "DispId[X]" into displayable X and "CloneN" into display N; the Navi's own map windows are
- * "DispId[DISPLAYABLE_MAP]" / "...Clone1" (DISPLAYID_CLUSTER) / "...Clone2"). Ours takes the
- * cluster map's place while it exists; the stock map comes back when it closes.
+ * group "DisplayManagerWindowGroup", id "DispId[DISPLAYABLE_MAP]CloneN" (DisplayManager decodes
+ * "DispId[X]" into displayable X and "CloneN" into its display N: index 1 = Screen display ID 6
+ * (1024x384), index 2 = ID 7 (800x480); the Navi's own map windows are "DispId[DISPLAYABLE_MAP]" /
+ * "...Clone1" / "...Clone2"). The cluster is display 6 on the 10.25" AID (Clone1) and display 7 on
+ * the 12.3" AID (Clone2, the 800x480 stream). Ours takes the cluster map's place while it exists;
+ * the stock map comes back when it closes.
  * DisplayManager's stock encoder encodes the whole composed cluster display, so the AID gets the
  * AA map in the stock stream: no pass-through, no key-frame trouble on the AID.
  * Optional /tsd/var/aatokombi/decode-window: "x y w h" of the window on the cluster display
- * (default 0 0 and the cropped size), "AVC1" (FourCC), "junction" (DISPLAYABLE_MAP_JUNCTION_VIEW).
+ * (default 0 0 and the cropped size), "AVC1" (FourCC), "junction" (DISPLAYABLE_MAP_JUNCTION_VIEW),
+ * "clone1" / "clone2" (the display, instead of the one that goes with the stream's size).
  *
  * Reverse engineered from the SAL (tsd.mibstd2.sal.main, tsd::sal::appconnect::video
  * H264VideoPlayer): mmr_connect("/pps/services/multimedia/renderer/control"), a context with
@@ -267,18 +270,22 @@ static void dec_run(void)
 
     unsigned r[4], next, sent = 0, report = now_ms(), cfg_sent = 0, i, start = now_ms(), asked = 0;
     unsigned cw = kv->coded_w ? kv->coded_w : 800, ch = kv->coded_h ? kv->coded_h : 480;
-    int fd, avc1 = 0, junction = 0, out, in, tries;
+    int fd, avc1 = 0, junction = 0, clone = 0, out, in, tries;
     unsigned src[4], srcpoll = now_ms();
     char srctxt[64];
     ssize_t n;
     void *conn, *ctx;
+    /* the cluster's map window: 1010x376 on the 10.25" AID; the whole 800x480 picture on the 12.3"
+     * AID, for which the libgal asks the phone for exactly 800x480 (cluster_res.c) */
+    unsigned mw = 1010, mh = 376;
+    if (cw == 800 && ch == 480 && kv->width == 800 && kv->height == 480) { mw = 800; mh = 480; }
     srctxt[0] = 0;
-    r[0] = 0; r[1] = 0; r[2] = kv->width ? kv->width : 1010; r[3] = kv->height ? kv->height : 376;
-    if (r[2] > 1010 || r[3] > 376) {             /* uncropped (full-frame check): fit, keep the aspect */
+    r[0] = 0; r[1] = 0; r[2] = kv->width ? kv->width : mw; r[3] = kv->height ? kv->height : mh;
+    if (r[2] > mw || r[3] > mh) {                /* uncropped (full-frame check): fit, keep the aspect */
         unsigned w = r[2], h = r[3];
-        if (w * 376 > h * 1010) { r[3] = dec_udiv(h * 1010, w); r[2] = 1010; }
-        else { r[2] = dec_udiv(w * 376, h); r[3] = 376; }
-        r[2] &= ~1u; r[3] &= ~1u; r[0] = (1010 - r[2]) >> 1;
+        if (w * mh > h * mw) { r[3] = dec_udiv(h * mw, w); r[2] = mw; }
+        else { r[2] = dec_udiv(w * mh, h); r[3] = mh; }
+        r[2] &= ~1u; r[3] &= ~1u; r[0] = (mw - r[2]) >> 1;
     }
     fd = open(DEC_WIN_FILE, O_RDONLY);
     if (fd >= 0) {
@@ -289,6 +296,7 @@ static void dec_run(void)
             cfg[n] = 0;
             if (dec_parse(cfg, v, 4) == 4) { r[0] = v[0]; r[1] = v[1]; r[2] = v[2]; r[3] = v[3]; }
             avc1 = dec_has_avc1(cfg); junction = dec_has_word(cfg, "junction");
+            clone = dec_has_word(cfg, "clone1") ? 1 : dec_has_word(cfg, "clone2") ? 2 : 0;
         }
     }
     dec_win[0] = r[0]; dec_win[1] = r[1]; dec_win[2] = r[2]; dec_win[3] = r[3];
@@ -301,7 +309,8 @@ static void dec_run(void)
     if (!ctx) { LOG("dec: mmr_context_create failed"); M.disconnect(conn); return; }
     if (M.ctxparm) { void *d = dec_dict1("prefetch_mode", "-1"); if (d && M.ctxparm(ctx, d) < 0) dec_log_err("dec: context parameters failed, error", ctx); }
     o = put(url, "screen:/?wingrp=DisplayManagerWindowGroup&winid=DispId[");
-    o = put(o, junction ? "DISPLAYABLE_MAP_JUNCTION_VIEW" : "DISPLAYABLE_MAP"); o = put(o, "]Clone1&dstx="); o = put_u(o, r[0]);
+    o = put(o, junction ? "DISPLAYABLE_MAP_JUNCTION_VIEW" : "DISPLAYABLE_MAP"); if (!clone) clone = mw == 800 ? 2 : 1;
+    o = put(o, clone == 2 ? "]Clone2&dstx=" : "]Clone1&dstx="); o = put_u(o, r[0]);
     o = put(o, "&dsty="); o = put_u(o, r[1]); o = put(o, "&dstw="); o = put_u(o, r[2]);
     o = put(o, "&dsth="); o = put_u(o, r[3]); *o = 0;
     out = M.out(ctx, url, "video");
@@ -329,7 +338,8 @@ static void dec_run(void)
         if (mdev_send(2, f, sizeof(f), NULL, 0) < 0) LOG("dec: format packet failed");
     }
     cap_begin();
-    LOGV("dec: playing, coded width", cw); LOGV("dec: window width", r[2]); LOGV("dec: window height", r[3]);
+    LOGV("dec: playing, coded width", cw); LOGV("dec: window on Clone", (unsigned)clone); LOGV("dec: window width", r[2]); LOGV("dec: window height", r[3]);
+    scr_dump_later(SCR_DELAY_MS);                      /* debug: where the window went */
     i = dec_newest_idr();
     next = i ? i - 1 : kv->write_seq;                 /* start at the newest key frame still in the ring */
     while (dec_stream_alive() && !switched_off()) {
@@ -406,5 +416,5 @@ static void *dec_thread(void *arg)
 static void dec_start(void)
 {
     int t;
-    if (pthread_create(&t, NULL, dec_thread, NULL) != 0) LOG("dec: thread not started");
+    if (pthread_create(&t, NULL, dec_thread, NULL) != 0) LOG("dec: thread not started"); else thread_name(t, "kb_dec");
 }

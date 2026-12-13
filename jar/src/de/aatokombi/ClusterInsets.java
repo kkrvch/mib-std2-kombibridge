@@ -8,9 +8,10 @@ package de.aatokombi;
  * /tsd/var/aatokombi/app-insets, and sends the phone the line for the app on the cluster, the
  * template and the guidance state (shim/src/app_insets.h). A change on the wheel goes to RAM only;
  * the flash copy SAVED_FILE is written by save(), when the ignition goes off (clamp 15; the unit
- * still runs then) or the AA session ends. The table of the build (app-insets.txt
- * next to Config.java) is installed when the unit has none, or still has an earlier build's default
- * table (its first line is HEADER). Java 1.3 source; never throws.
+ * still runs then) or the AA session ends. The tables of the build (app-insets.txt next to
+ * Config.java, and app-insets-800.txt for the 12.3" AID, which the libgal uses instead when
+ * libkb_dm.so has found that cluster) are installed when the unit has none, or still has an
+ * earlier build's default table (its first line is HEADER). Java 1.3 source; never throws.
  */
 public final class ClusterInsets {
     private ClusterInsets() {}
@@ -36,6 +37,8 @@ public final class ClusterInsets {
     /** The template kept for the next start (flash). */
     static final String SAVED_FILE = "/tsd/var/aatokombi/insets-template";
     static final String TABLE_FILE = "/tsd/var/aatokombi/app-insets";
+    /** The 12.3" AID's table (pixels of the 800x480 frame). */
+    static final String TABLE_FILE_800 = "/tsd/var/aatokombi/app-insets-800";
     /** The first line of a default table: a table that still starts with it is replaced by the build's. */
     static final String HEADER = "# AAtoKombi default table";
 
@@ -136,19 +139,24 @@ public final class ClusterInsets {
         if (installed) return;
         installed = true;
         try {
-            String build = AppInsetsDefault.TEXT;
-            String unit = read(TABLE_FILE);
-            if (replaceTable(unit, build)) {
-                write(TABLE_FILE, build);
-                ClusterVideo.log("insets table " + (unit == null ? "installed" : "updated to the build's default"));
-            } else if (unit != null && !unit.startsWith(HEADER)) {
-                ClusterVideo.log("insets table: the unit's own (no default header), kept");
-            }
+            installTable(TABLE_FILE, AppInsetsDefault.TEXT, "insets table");
+            installTable(TABLE_FILE_800, AppInsetsDefault.TEXT_800, "insets table 800x480");
             if (parse(read(TEMPLATE_FILE)) < 0) {
                 write(TEMPLATE_FILE, name(current()) + "\n");   // RAM: the libgal needs a template
             }
         } catch (Throwable t) {
             Quiet.note("ClusterInsets#1", t);
+        }
+    }
+
+    /** One table: the build's onto the unit when replaceTable allows; what = for the log. */
+    private static void installTable(String file, String build, String what) {
+        String unit = read(file);
+        if (replaceTable(unit, build)) {
+            write(file, build);
+            ClusterVideo.log(what + " " + (unit == null ? "installed" : "updated to the build's default"));
+        } else if (unit != null && !unit.startsWith(HEADER)) {
+            ClusterVideo.log(what + ": the unit's own (no default header), kept");
         }
     }
 
@@ -183,11 +191,12 @@ public final class ClusterInsets {
         }
     }
 
-    /** The menu's "Restore the default insets table": the build's table onto the unit. */
+    /** The menu's "Restore the default insets table": the build's tables onto the unit (both clusters). */
     public static String restoreTable() {
         write(TABLE_FILE, AppInsetsDefault.TEXT);
-        ClusterVideo.log("insets table: the build's default restored (GEM)");
-        return "Default insets table restored";
+        write(TABLE_FILE_800, AppInsetsDefault.TEXT_800);
+        ClusterVideo.log("insets tables: the build's defaults restored (GEM)");
+        return "Default insets tables restored";
     }
 
     /** The whole file as text, null when it is missing or unreadable. */

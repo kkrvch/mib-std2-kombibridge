@@ -11,7 +11,9 @@ final class LogCopy {
     private static final String[] FILES = {
         "/dev/shmem/aatokombi.log", "/dev/shmem/aatokombi.log.1", "/dev/shmem/aatokombi-dm.log",
         "/dev/shmem/aa_cluster_probe", "/dev/shmem/aa_nav_app", "/dev/shmem/aa_insets_template",
-        "/tsd/var/aatokombi/settings", "/tsd/var/aatokombi/app-insets"};
+        "/tsd/var/aatokombi/settings", "/tsd/var/aatokombi/app-insets",
+        "/dev/shmem/aatokombi-dm.log.1", "/tsd/var/aatokombi/cluster-res", "/tsd/var/aatokombi/app-insets-800",
+        "/tsd/var/aatokombi/insets-800", "/tsd/var/aatokombi/insets-1280"};
 
     /** Returns the line the status screen shows. */
     static String copy() {

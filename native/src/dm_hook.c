@@ -43,6 +43,7 @@
 #define EXPORT __attribute__((visibility("default")))
 
 #include "dm_offsets.h"
+#include "settings_file.h"
 
 #define OMX_LIB             "libOpenMAXAL.so.1"
 
@@ -139,6 +140,22 @@ static void log_line(const char *a, unsigned v, int with_v)
 }
 #define LOG(s) log_line(s, 0, 0)
 #define LOGV(s, v) log_line(s, v, 1)
+
+/* A name for each thread of ours, so pidin tells them from DisplayManager's own (which are numbered
+ * only). pthread_setname_np is looked up at run time: a libc without it just leaves the numbers. */
+typedef int (*setname_t)(int, const char *);
+static void thread_name(int t, const char *name)
+{
+    static setname_t f;
+    static int tried;
+    if (!tried) {
+        void *h = dlopen("libc.so.3", RTLD_LAZY);
+        tried = 1;
+        if (h) f = (setname_t)dlsym(h, "pthread_setname_np");
+        if (!f) LOG("pthread_setname_np not found: threads stay unnamed");
+    }
+    if (f) f(t, name);
+}
 
 static unsigned read_u(const char *path)
 {
@@ -334,6 +351,10 @@ static int phone_alive(void)
  * the first one and every one that differs from the last go to STOCK_SPS_FILE (overwritten) and
  * as hex into the log, at most STOCK_SPS_LOGS times.
  */
+static void scr_dump_later(unsigned delay_ms);    /* scr_diag.c */
+#define SCR_DELAY_MS 3000u                        /* a Screen dump this long after a change */
+#include "cluster_res.c"
+
 #define STOCK_SPS_FILE "/dev/shmem/aatokombi-stock-sps.bin"
 #define STOCK_SPS_LOGS 8
 static uint8_t last_sps[128];
@@ -350,6 +371,8 @@ static void save_stock_sps(const uint8_t *p, uint32_t n)
     }
     memcpy(last_sps, p, end);
     last_sps_len = end;
+    cluster_res_from_sps(p, end);
+    scr_dump_later(SCR_DELAY_MS);
     {
         int fd = open(STOCK_SPS_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
         if (fd >= 0) { write(fd, p, end); close(fd); }
@@ -456,13 +479,14 @@ static int past(const struct timespec *d)
 #include "px_probe.c"
 #include "nav_app.c"
 #include "keys_j5.c"
+#include "scr_diag.c"
 
 static int dec_started;
 EXPORT void *mmfbq_get_and_wait(void *q, const struct timespec *deadline)
 {
     resolve();
     if (omx_missing) { usleep(WAIT_SLICE_MS * 1000); return NULL; }     /* "nothing came in time" */
-    if (!dec_started) { dec_started = 1; dec_start(); keys_start(); px_start(); nav_start(); }   /* decode-mode, J5 key, pixel probe, nav app threads */
+    if (!dec_started) { dec_started = 1; dec_start(); keys_start(); px_start(); nav_start(); scr_start(); }   /* decode-mode, J5 key, pixel probe, nav app, Screen diagnostics threads */
     if (!reader_return || (uintptr_t)__builtin_return_address(0) != reader_return)
         return real_get_and_wait(q, deadline);
 

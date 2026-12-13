@@ -148,8 +148,28 @@
 #ifndef CLUSTER_DEC_CROP_BOTTOM
 #define CLUSTER_DEC_CROP_BOTTOM 234
 #endif
-struct ClGeom { u32 decode, res, w, h, crop[4] /* left right top bottom */, ins[4] /* top bottom left right */; };
-static ClGeom g_geo = { 0u, CLUSTER_RESOLUTION, 800u, 480u,
+// The 12.3" AID (…920791…) takes the cluster map as 800x480 (the 10.25" one as
+// 1024x384 cropped to 1010x376). libkb_dm.so tells them apart by the stock encoder's SPS and writes
+// CLUSTER_RES_FILE ("800x480" / "1010x376", native/src/cluster_res.c); read at each connection.
+// In decode mode on the 12.3" AID the phone is asked for exactly 800x480 (VideoCodecResolutionType 1),
+// shown whole: no crop. Content insets of that mode (pixels of the 800x480 frame):
+// CLUSTER_DEC800_INSET_*, the file CLUSTER_INSETS_DEC800_FILE, the table CLUSTER_APP_INSETS800_FILE.
+#define CLUSTER_RES_FILE "/tsd/var/aatokombi/cluster-res"
+#ifndef CLUSTER_DEC800_INSET_TOP
+#define CLUSTER_DEC800_INSET_TOP 90
+#endif
+#ifndef CLUSTER_DEC800_INSET_BOTTOM
+#define CLUSTER_DEC800_INSET_BOTTOM 35
+#endif
+#ifndef CLUSTER_DEC800_INSET_LEFT
+#define CLUSTER_DEC800_INSET_LEFT 290
+#endif
+#ifndef CLUSTER_DEC800_INSET_RIGHT
+#define CLUSTER_DEC800_INSET_RIGHT 290
+#endif
+struct ClGeom { u32 decode, aid1, res, w, h, crop[4] /* left right top bottom */, ins[4] /* top bottom left right */; };
+static u32 g_resBye;                    // reconnects because the cluster turned out another (cl_check_cluster_res)
+static ClGeom g_geo = { 0u, 0u, CLUSTER_RESOLUTION, 800u, 480u,
                         { CLUSTER_CROP_LEFT, CLUSTER_CROP_RIGHT, CLUSTER_CROP_TOP, CLUSTER_CROP_BOTTOM },
                         { CLUSTER_INSET_TOP, CLUSTER_INSET_BOTTOM, CLUSTER_INSET_LEFT, CLUSTER_INSET_RIGHT } };
 #ifndef CLUSTER_VIEWING_DISTANCE
@@ -376,15 +396,24 @@ static u8* cl_rewrite_service(u8* o,u8* end,const u8* sv,u32 sn){
 // (A run-time 0x8009 UpdateUiConfigRequest with the theme makes the phone drop the connection.)
 #define CLUSTER_INSETS_FILE "/tsd/var/aatokombi/insets"
 #define CLUSTER_INSETS_DEC_FILE "/tsd/var/aatokombi/insets-1280"
+#define CLUSTER_INSETS_DEC800_FILE "/tsd/var/aatokombi/insets-800"
 #define CLUSTER_FULL_FRAME_FILE "/tsd/var/aatokombi/full-frame"
 // Experiment (from the Android Auto 18.1 UI-config analysis): UiConfig field 5 is a repeated
 // UiElement the car itself shows; 5 = NAVIGATION_TURN_DATA_AVAILABLE ("the car shows turn data",
 // CarDisplayUiFeatures bit 16). While this file exists the cluster's UiConfig announces it at
 // connect: does the nav app then hide its own turn card on the cluster?
 #define CLUSTER_TURN_DATA_FILE "/tsd/var/aatokombi/turn-data"
+// 1: CLUSTER_RES_FILE says 800x480 (the 12.3" AID)
+static u32 cl_read_aid1(){
+  if(!p_fopen || !p_fread || !p_fclose) return 0;
+  void* f=p_fopen(CLUSTER_RES_FILE,"r"); if(!f) return 0;
+  char b[16]; usize n=p_fread(b,1,sizeof b-1,f); p_fclose(f); b[n]=0;
+  return n>=4 && b[0]=='8' && b[1]=='0' && b[2]=='0' && b[3]=='x' ? 1u : 0u;
+}
 // Pass-through or decode mode, at each connection (the phone's resolution goes into the SDR).
 static void cl_choose_geometry(){
   u32 pass=0;
+  g_geo.aid1=cl_read_aid1();
   if(p_fopen && p_fclose){ void* f=p_fopen(CLUSTER_PASSTHROUGH_FILE,"r"); if(f){ p_fclose(f); pass=1; } }
   if(pass){
     g_geo.decode=0; g_geo.res=CLUSTER_RESOLUTION; g_geo.w=800u; g_geo.h=480u;
@@ -407,6 +436,12 @@ static void cl_choose_geometry(){
     { void* f = p_fopen ? p_fopen(CLUSTER_FULL_FRAME_FILE,"r") : 0;
       if(f){ p_fclose(f); g_geo.crop[0]=0; g_geo.crop[1]=0; g_geo.crop[2]=0; g_geo.crop[3]=0; g_cl.fullFrame=1; }
       else g_cl.fullFrame=0; }
+    if(g_geo.aid1){                                                      // 12.3" AID: 800x480, whole
+      g_geo.res=1; g_geo.w=800u; g_geo.h=480u;
+      g_geo.crop[0]=0; g_geo.crop[1]=0; g_geo.crop[2]=0; g_geo.crop[3]=0; g_cl.fullFrame=0;
+      g_geo.ins[0]=CLUSTER_DEC800_INSET_TOP;  g_geo.ins[1]=CLUSTER_DEC800_INSET_BOTTOM;
+      g_geo.ins[2]=CLUSTER_DEC800_INSET_LEFT; g_geo.ins[3]=CLUSTER_DEC800_INSET_RIGHT;
+    }
   }
   g_cl.decodeMode=g_geo.decode;
 }
@@ -414,7 +449,7 @@ static void cl_load_insets(u32* in4){
   for(u32 j=0;j<4;j++) in4[j]=g_geo.ins[j];
   g_cl.insetsFile=0;
   if(p_fopen && p_fread && p_fclose){
-    void* f=p_fopen(g_geo.decode ? CLUSTER_INSETS_DEC_FILE : CLUSTER_INSETS_FILE,"r");
+    void* f=p_fopen(!g_geo.decode ? CLUSTER_INSETS_FILE : g_geo.aid1 ? CLUSTER_INSETS_DEC800_FILE : CLUSTER_INSETS_DEC_FILE,"r");
     if(f){
       char b[64]; usize n=p_fread(b,1,sizeof b-1,f); p_fclose(f); b[n]=0;
       u32 v[4], k=0; const char* c=b;
@@ -582,7 +617,7 @@ static void cluster_flush(){
   cl_pv(o,"field_display_id=",CLUSTER_FIELD_DISPLAY_ID);
   cl_pv(o," field_display_type=",CLUSTER_FIELD_DISPLAY_TYPE);
   cl_pv(o," display_type=",CLUSTER_DISPLAY_TYPE);
-  cl_pv(o," resolution=",g_geo.res); cl_pv(o," decode_mode=",g_geo.decode); cl_pv(o," full_frame=",g_cl.fullFrame); cl_pv(o," turn_data=",g_cl.turnData);
+  cl_pv(o," resolution=",g_geo.res); cl_pv(o," cluster_800x480=",g_geo.aid1); cl_pv(o," res_bye=",g_resBye); cl_pv(o," decode_mode=",g_geo.decode); cl_pv(o," full_frame=",g_cl.fullFrame); cl_pv(o," turn_data=",g_cl.turnData);
   cl_pv(o," live_sent=",g_cl.liveSent); cl_pv(o," live_bad=",g_cl.liveBad); cl_pv(o," app_sent=",g_cl.appSent);
   cl_pv(o," live_t=",g_cl.live[0]); cl_pv(o," live_b=",g_cl.live[1]);
   cl_pv(o," live_l=",g_cl.live[2]); cl_pv(o," live_r=",g_cl.live[3]); cl_put_dm_guard(o); g_clEnd=b+sizeof b; cl_ch(o,'\n');
@@ -1067,6 +1102,7 @@ static void cl_send_live_insets(const u32* v){
 // values).
 #define CLUSTER_NAV_APP_FILE    "/dev/shmem/aa_nav_app"
 #define CLUSTER_APP_INSETS_FILE "/tsd/var/aatokombi/app-insets"
+#define CLUSTER_APP_INSETS800_FILE "/tsd/var/aatokombi/app-insets-800"   // 12.3" AID: pixels of 800x480
 #define CLUSTER_TEMPLATE_FILE   "/dev/shmem/aa_insets_template"   // RAM; the jar keeps a flash copy
 static char g_appName[16], g_appTpl[8];
 static u32 g_appSent, g_appGuide;
@@ -1085,7 +1121,7 @@ static void cl_poll_app_insets(u32 fresh){
   for(u32 k=0;k<sizeof app;k++){ g_appName[k]=app[k]; if(!app[k]) break; }
   for(u32 k=0;k<sizeof tpl;k++){ g_appTpl[k]=tpl[k]; if(!tpl[k]) break; }
   g_appGuide=guide;
-  void* f=p_fopen(CLUSTER_APP_INSETS_FILE,"r");
+  void* f=p_fopen(g_geo.decode && g_geo.aid1 ? CLUSTER_APP_INSETS800_FILE : CLUSTER_APP_INSETS_FILE,"r");
   if(!f) return;                                       // no table: the feature is off
   static char t[4096]; usize tn=p_fread(t,1,sizeof t-1,f); p_fclose(f); t[tn]=0;   // static: the ticker's stack is small
   u32 v[4];
@@ -1172,6 +1208,16 @@ static u32 cl_second_idr_on(){                      // the switch file, checked 
   }
   return g_secondIdrFile;
 }
+// libkb_dm.so learnt the cluster only after this connection was set up (the first start with the
+// mod, or another cluster fitted): one reconnect per SAL start, so the phone sends the size that
+// cluster takes. Checked every 2 s, decode mode only (pass-through keeps its own geometry).
+static u32 g_resChk;
+static void cl_check_cluster_res(u32 now){
+  if(g_resBye || !g_geo.decode || !g_clStarted) return;
+  if(g_resChk && now-g_resChk<2000u) return;
+  g_resChk=now|1u;
+  if(cl_read_aid1()!=g_geo.aid1){ g_resBye=1; cl_bye(); }
+}
 // One pass of the ticker while an AA session with the cluster channel exists.
 static void cl_tick(u32 now){
   u32 alive = (g_clStarted || g_idrState) ? 1u : 0u;
@@ -1179,6 +1225,7 @@ static void cl_tick(u32 now){
   cl_state_file(now,alive);
   cl_poll_commands(now);
   cl_poll_live_insets(now);
+  cl_check_cluster_res(now);
   if(g_cl.setups && ep_open(g_clusterEp) && !g_idrState) cl_apply_focus(cl_want_video(now));
   struct kbcv* v=g_kv; if(!v) return;
   if(alive) v->alive_ms = now ? now : 1u;

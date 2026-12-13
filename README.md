@@ -274,6 +274,8 @@ The defaults just work. All build-time switches live in one file —
 - `ClusterMap.*` — Android Auto's own map on the AID: `ENABLED` (a build switch: the libgal with
   the map plus `libkb_dm.so`, or the plain libgal), `START_ON_MAP`, `AA_MAP_ONLY_DURING_GUIDANCE`,
   `HIDE_PLATE_ON_AA_MAP` (no street / ETA plate above the AA map, which then gets more room), `MODE_CYCLE`.
+  Works with the 10.25" AID and the older 12.3" AID (800×480 map; the head unit finds out which one
+  is fitted, the 12.3" AID has its own insets table `app-insets-800.txt`), see `native/README.md`.
 - `Advanced.SUPPRESS_NAV_ACTIVE_PLACEHOLDER` — hide the stock *"Navigation on the mobile device is
   active"* cluster placeholder. Default on. `Advanced.DESKTOP_HEAD_UNIT` — present the head unit
   as Google's Desktop Head Unit, so Android Auto runs sideloaded apps (only with `ClusterMap.ENABLED`;

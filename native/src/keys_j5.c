@@ -211,9 +211,9 @@ static void *keys_thread(void *arg)
 static void keys_start(void)
 {
     int t;
-    if (pthread_create(&t, NULL, aid_thread, NULL) != 0) LOG("aid: thread not started");
+    if (pthread_create(&t, NULL, aid_thread, NULL) != 0) LOG("aid: thread not started"); else thread_name(t, "kb_aid");
     if (!exists(KEYS_ON_FILE)) { LOG("keys: J5 key reading off (no j5-keys file)"); return; }
     if (exists(KEYS_OFF_FILE)) { LOG("keys: J5 key reading off (no-j5-keys)"); return; }
     LOG("keys: J5 key reading on (j5-keys)");
-    if (pthread_create(&t, NULL, keys_thread, NULL) != 0) LOG("keys: thread not started");
+    if (pthread_create(&t, NULL, keys_thread, NULL) != 0) LOG("keys: thread not started"); else thread_name(t, "kb_keys");
 }

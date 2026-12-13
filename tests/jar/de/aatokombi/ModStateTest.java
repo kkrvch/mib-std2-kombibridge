@@ -106,6 +106,11 @@ public final class ModStateTest {
         ok("the build's table starts with the header", b.startsWith(ClusterInsets.HEADER));
         ok("the build's table has a default line per template", b.indexOf("default hide") >= 0 && b.indexOf("default narrow") >= 0
                 && b.indexOf("default medium") >= 0 && b.indexOf("default wide") >= 0);
+        String b8 = AppInsetsDefault.TEXT_800;
+        ok("the 12.3-inch table starts with the header", b8.startsWith(ClusterInsets.HEADER));
+        ok("the 12.3-inch table has a default line per template", b8.indexOf("default hide") >= 0
+                && b8.indexOf("default narrow") >= 0 && b8.indexOf("default medium") >= 0 && b8.indexOf("default wide") >= 0);
+        ok("the two tables differ", !b8.equals(b));
         ok("no table on the unit: install", ClusterInsets.replaceTable(null, b));
         ok("the same default: nothing to write", !ClusterInsets.replaceTable(b, b));
         ok("an older default: replaced", ClusterInsets.replaceTable(ClusterInsets.HEADER + " old\nx 1 2 3 4\n", b));
