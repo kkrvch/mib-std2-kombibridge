@@ -46,6 +46,11 @@ static void noise(int d)
     }
 }
 
+static void ok_if(const char *what, int cond)
+{
+    if (!cond) { failed++; printf("  FAIL %s\n", what); } else printf("  ok   %s\n", what);
+}
+
 static void expect(const char *what, int want)
 {
     unsigned c[NAVAPP_COUNT];
@@ -101,6 +106,31 @@ int main(void)
       expect("nothing known", NAVAPP_UNKNOWN); }
     { struct part p[] = { { rgb(41, 45, 58), 30 }, { rgb(44, 50, 68), 25 } }; fill(p, 2, 0);
       expect("Waze ahead of Yandex", NAVAPP_WAZE); }
+    {   /* the current app: confirmed twice, then kept against short runs of another app */
+        struct navapp_state st = { NAVAPP_NONE, NAVAPP_NONE, 0, 0 };
+        unsigned w[NAVAPP_COUNT] = { 0, 0, 0, 200, 30, 0 }, y[NAVAPP_COUNT] = { 0, 0, 0, 70, 80, 0 },
+                 Y[NAVAPP_COUNT] = { 0, 0, 0, 20, 90, 0 };
+        int i, ch = 0;
+        ch += navapp_decide(&st, NAVAPP_WAZE, w);
+        ch += navapp_decide(&st, NAVAPP_WAZE, w);
+        ok_if("first app confirmed after two answers", ch == 1 && st.cur == NAVAPP_WAZE);
+        for (i = 0, ch = 0; i < 20; i++) ch += navapp_decide(&st, NAVAPP_YANDEX, y);
+        ok_if("close counts never switch", ch == 0 && st.cur == NAVAPP_WAZE);
+        for (i = 0, ch = 0; i < 4; i++) ch += navapp_decide(&st, NAVAPP_YANDEX, Y);
+        ch += navapp_decide(&st, NAVAPP_WAZE, w);
+        for (i = 0; i < 4; i++) ch += navapp_decide(&st, NAVAPP_YANDEX, Y);
+        ok_if("four clear answers, interrupted: no switch", ch == 0 && st.cur == NAVAPP_WAZE);
+        ch += navapp_decide(&st, NAVAPP_YANDEX, Y);
+        ok_if("five clear answers in a row: switch", ch == 1 && st.cur == NAVAPP_YANDEX);
+        navapp_new_stream(&st);
+        ch = navapp_decide(&st, NAVAPP_WAZE, w) + navapp_decide(&st, NAVAPP_WAZE, w);
+        ok_if("a new stream: another app after two answers", ch == 1 && st.cur == NAVAPP_WAZE);
+        navapp_new_stream(&st);
+        ch = navapp_decide(&st, NAVAPP_WAZE, w) + navapp_decide(&st, NAVAPP_WAZE, w);
+        ok_if("a new stream, the same app: nothing to write", ch == 0 && st.confirmed);
+        ch = navapp_decide(&st, NAVAPP_UNKNOWN, w) + navapp_decide(&st, NAVAPP_NONE, w);
+        ok_if("unknown and splash change nothing", ch == 0 && st.cur == NAVAPP_WAZE);
+    }
     if (navapp_classify(grid, 0, 0) != NAVAPP_NONE) { failed++; puts("  FAIL no samples"); }
     puts(failed ? "TESTS FAILED" : "all tests passed");
     return failed ? 1 : 0;

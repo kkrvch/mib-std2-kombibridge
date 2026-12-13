@@ -83,4 +83,39 @@ static __attribute__((unused)) int navapp_classify(const unsigned *rgb, unsigned
     return c[best] * 100u >= 20u * n ? (int)best : NAVAPP_UNKNOWN;
 }
 
+/*
+ * Which app is current, from the classifier's answers one after another (pure, for the host test).
+ * The first app of a stream needs NAVAPP_CONFIRM answers in a row. Once an app was confirmed in
+ * this stream, another one takes over only after NAVAPP_SWITCH answers in a row, each with at least
+ * twice the current app's samples: day Waze and day Yandex share light colours, and a map that
+ * shows more of them for a few seconds must not move the insets.
+ */
+#define NAVAPP_CONFIRM 2u
+#define NAVAPP_SWITCH  5u
+struct navapp_state { int cur, cand; unsigned cand_n, confirmed; };
+
+/* a new stream: cur (the last app, kept across streams) stays, nothing confirmed in this one */
+static __attribute__((unused)) void navapp_new_stream(struct navapp_state *s)
+{
+    s->cand = NAVAPP_NONE; s->cand_n = 0; s->confirmed = 0;
+}
+
+/* one answer and its counts; returns 1 when cur changed (or was confirmed again after a new stream) */
+static __attribute__((unused)) int navapp_decide(struct navapp_state *s, int app, const unsigned *c)
+{
+    unsigned need = NAVAPP_CONFIRM;
+    if (app < NAVAPP_GOOGLE) { s->cand = NAVAPP_NONE; s->cand_n = 0; return 0; }   /* splash, unknown */
+    if (s->confirmed && app == s->cur) { s->cand = NAVAPP_NONE; s->cand_n = 0; return 0; }
+    if (s->confirmed) {
+        need = NAVAPP_SWITCH;
+        if (c[app] < 2u * c[s->cur]) { s->cand = NAVAPP_NONE; s->cand_n = 0; return 0; }
+    }
+    if (app == s->cand) s->cand_n++; else { s->cand = app; s->cand_n = 1; }
+    if (s->cand_n < need) return 0;
+    s->cand = NAVAPP_NONE; s->cand_n = 0; s->confirmed = 1;
+    if (app == s->cur) return 0;
+    s->cur = app;
+    return 1;
+}
+
 #endif

@@ -7,8 +7,9 @@
  * About NAV_FIRST_MS after the stream starts and then every NAV_PERIOD_MS, the cluster display is
  * read into a pixmap kept for the stream (screen_read_display, the way the firmware's screenshot
  * tool does it), a NAV_GX x NAV_GY grid of the AA window (dec_win) is sampled and classified
- * (nav_app_classify.h). An app seen NAV_CONFIRM times in a row becomes the current one and is
- * written to NAV_OUT_FILE ("google", "waze", "yandex" or "2gis" and a newline); the splash and
+ * (nav_app_classify.h). The current app (navapp_decide: NAVAPP_CONFIRM answers in a row, a change
+ * of app within a stream NAVAPP_SWITCH clear ones) is written to NAV_OUT_FILE ("google", "waze",
+ * "yandex" or "2gis" and a newline); the splash and
  * pictures that match no app change nothing. The file is kept across streams and reconnections
  * (RAM: gone after a reboot), so libgal can send the last app's insets at once at the next Start,
  * before the app is seen again.
@@ -25,13 +26,11 @@
 #define NAV_FIRST_MS  1000u
 #define NAV_PERIOD_MS 2000u
 #define NAV_GAP_MS    3000u       /* the decoder silent this long: the stream is over */
-#define NAV_CONFIRM   2u
 #define NAV_GX        32u
 #define NAV_GY        12u
 
 static struct { void *ctx, *disp, *pix, *buf; uint8_t *ptr; int w, h, stride; } nav_s;
-static int nav_cur = NAVAPP_NONE, nav_cand = NAVAPP_NONE;
-static unsigned nav_cand_n;
+static struct navapp_state nav_st = { NAVAPP_NONE, NAVAPP_NONE, 0, 0 };
 
 static void nav_close(void)
 {
@@ -90,7 +89,6 @@ static void nav_publish(int app, const unsigned *c)
 {
     char b[40], *o;
     int fd, v[5];
-    nav_cur = app;
     o = put(b, navapp_names[app]); *o++ = '\n';
     fd = open(NAV_OUT_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0) { write(fd, b, (size_t)(o - b)); close(fd); }
@@ -102,9 +100,7 @@ static void nav_publish(int app, const unsigned *c)
 
 static void nav_decide(int app, const unsigned *c)
 {
-    if (app < NAVAPP_GOOGLE) { nav_cand = NAVAPP_NONE; nav_cand_n = 0; return; }   /* splash, unknown */
-    if (app == nav_cand) nav_cand_n++; else { nav_cand = app; nav_cand_n = 1; }
-    if (nav_cand_n >= NAV_CONFIRM && app != nav_cur) nav_publish(app, c);
+    if (navapp_decide(&nav_st, app, c)) nav_publish(app, c);
 }
 
 static void *nav_thread(void *arg)
@@ -124,7 +120,7 @@ static void *nav_thread(void *arg)
         if (!t0 || kv->generation != gen) {          /* a new stream: a new display session */
             gen = kv->generation;
             if (nav_s.ctx) nav_close();
-            t0 = now | 1u; next = now + NAV_FIRST_MS; failed = 0; nav_cand = NAVAPP_NONE; nav_cand_n = 0;
+            t0 = now | 1u; next = now + NAV_FIRST_MS; failed = 0; navapp_new_stream(&nav_st);
             continue;
         }
         if (failed || (int)(now - next) < 0) continue;
