@@ -166,6 +166,11 @@ the AID this is aimed at.
 - The six-lane clamp and the drop-NOT_RECOMMENDED-off-the-head rule live in
   `AANavReader.selectLanes`, shared with the non-nav media widget's text lane row — one AA frame
   must not render two different rows.
+- A phone that is already guiding when Android Auto connects does not ask the unit for the
+  navigation focus, so it sends no manoeuvres. `de.aatokombi.NavFocus` gives it the focus 5 s after
+  the phone's video becomes available (not while the unit's own navigation is guiding) and takes it
+  back if no manoeuvre arrives within 5 s. After a reconnection the phone sends its route only once
+  the Android Auto screen has been opened on the unit: until then the cluster shows no hints.
 - `NavState` starts inactive; set `ACTIVE = true` (and e.g. `street`, `mainElement`, `direction`)
   for a static bench plate with no phone connected.
 

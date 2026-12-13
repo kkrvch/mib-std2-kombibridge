@@ -395,6 +395,17 @@ public class AndroidAutoTarget
 
     public void dsiAndroidAuto2VideoAvailable(boolean bl, int n) {
         this.dsihandler.handleDsiAndroidAuto2VideoAvailable(bl, n);
+        if (bl) de.aatokombi.NavFocus.connected(this);
+    }
+
+    /** AAtoKombi (de.aatokombi.NavFocus): the unit's own navigation is guiding. */
+    public boolean aatokombiUnitGuiding() {
+        return this.navigationListener != null && this.navigationListener.isGuidanceActive();
+    }
+
+    /** AAtoKombi (de.aatokombi.NavFocus): the focus change the phone's own request would cause. */
+    public void aatokombiNavFocus(int focus) {
+        this.dsiAndroidAuto2NavFocusRequestNotification(focus, 1);
     }
 
     public void dsiAndroidAuto2AudioFocusRequestNotification(int n, int n2) {

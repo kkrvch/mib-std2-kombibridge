@@ -295,6 +295,7 @@ public final class AANavReader implements Runnable {
             return;
         }
 
+        de.aatokombi.NavFocus.guiding();
         boolean statusEdge = (norm != lastStatus);
         lastStatus = norm;
         cleared = false;
