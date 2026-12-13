@@ -92,6 +92,18 @@ int main(void)
     }
     { struct part p[] = { { rgb(251, 252, 249), 30 }, { rgb(253, 251, 249), 25 } }; fill(p, 2, 0);
       expect("day Waze ahead of day Yandex", NAVAPP_WAZE); }
+    {   /* day Waze as the cluster shows it: background, near-neutral whites, grey roads */
+        struct part p[] = { { rgb(251, 252, 249), 30 }, { rgb(253, 253, 251), 9 }, { rgb(254, 254, 252), 9 },
+                            { rgb(253, 253, 253), 9 }, { rgb(254, 254, 254), 6 }, { rgb(182, 186, 189), 10 } };
+        unsigned c[NAVAPP_COUNT];
+        fill(p, 6, 0);
+        expect("day Waze with many whites", NAVAPP_WAZE);
+        navapp_classify(grid, N, c);
+        if (c[NAVAPP_YANDEX]) { failed++; printf("  FAIL whites counted for Yandex: %u\n", c[NAVAPP_YANDEX]); }
+        else printf("  ok   whites count for no app\n");
+    }
+    { struct part p[] = { { rgb(254, 252, 251), 25 }, { rgb(253, 253, 253), 30 }, { rgb(255, 255, 255), 20 } }; fill(p, 3, 0);
+      expect("day Yandex with whites", NAVAPP_YANDEX); }
     { struct part p[] = { { rgb(253, 251, 249), 30 }, { rgb(251, 252, 249), 25 } }; fill(p, 2, 0);
       expect("day Yandex ahead of day Waze", NAVAPP_YANDEX); }
     { struct part p[] = { { rgb(0, 0, 0), 20 }, { rgb(40, 42, 44), 62 }, { rgb(19, 19, 19), 10 } }; fill(p, 3, 0);

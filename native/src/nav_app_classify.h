@@ -6,7 +6,8 @@
  * The apps keep their own palettes, and the cluster shows them unchanged (the
  * colours read back from the composed cluster display are the screenshots' colours to the unit):
  *   Google   night background (27,51,75) ~58 %, day (246,244,240)
- *   Waze     night (41,45,58) ~55 %, day (251,252,249) ~58 %
+ *   Waze     night (41,45,58) ~55 %, day (251,252,249) ~45..65 %, its labels and road edges
+ *            near-neutral whites (253,253,251) (254,254,252) (253,253,253)
  *   Yandex   (Yango is the same engine) night (44,50,68) (46,54,72) (54,65,84) (56,63,90),
  *            day (253,251,249); the blue manoeuvre plate (21,24,188)
  *   2GIS     only its hint plate: black around it, plate (40,42,44), ETA strip (19,19,19); the
@@ -20,6 +21,9 @@
  *   2. black >= 60 %                                                         -> NONE (splash/empty)
  *   3. the app with the most matching samples, if >= 20 %                   -> that app
  * A sample counts for the app of its nearest palette colour; equally near to two apps, for none.
+ * Day Waze and day Yandex (light: every channel >= NAVAPP_LIGHT) also have to agree with the
+ * sample on warmth (red above green): day Yandex is warm, day Waze and its whites are not, so a
+ * Waze white never counts for Yandex however near it is. Day Google is far from both and exempt.
  *   4. else                                                                  -> UNKNOWN
  * Day Google and day Yandex are only ~7 apart per channel: NAVAPP_TOL must stay below 4. Day Waze
  * and day Yandex are 2 apart: a decoder error of 2 in opposite directions per channel makes day
@@ -31,6 +35,7 @@
 enum { NAVAPP_NONE = 0, NAVAPP_UNKNOWN, NAVAPP_GOOGLE, NAVAPP_WAZE, NAVAPP_YANDEX, NAVAPP_2GIS, NAVAPP_COUNT };
 #define NAVAPP_TOL   3u
 #define NAVAPP_BLACK 8u
+#define NAVAPP_LIGHT 230u
 
 static const char *const navapp_names[NAVAPP_COUNT] = { "none", "unknown", "google", "waze", "yandex", "2gis" };
 
@@ -63,11 +68,14 @@ static __attribute__((unused)) int navapp_classify(const unsigned *rgb, unsigned
             /* the nearest palette colour within NAVAPP_TOL; equally near to two apps counts for
              * neither (day Waze and day Yandex are only 2 apart) */
             unsigned near = NAVAPP_TOL + 1u, app = NAVAPP_NONE;
+            int light = r >= NAVAPP_LIGHT && g >= NAVAPP_LIGHT && b >= NAVAPP_LIGHT, warm = r > g;
             for (k = 0; k < sizeof(navapp_palette) / sizeof(navapp_palette[0]); k++) {
                 const struct navapp_colour *p = &navapp_palette[k];
                 unsigned d = navapp_diff(r, p->r), e = navapp_diff(g, p->g), f = navapp_diff(b, p->b);
                 if (e > d) d = e;
                 if (f > d) d = f;
+                if (light && p->app != NAVAPP_GOOGLE && p->r >= NAVAPP_LIGHT && p->g >= NAVAPP_LIGHT
+                    && p->b >= NAVAPP_LIGHT && (p->r > p->g) != warm) continue;
                 if (d < near) { near = d; app = p->app; }
                 else if (d == near && app != p->app) app = NAVAPP_NONE;
             }
