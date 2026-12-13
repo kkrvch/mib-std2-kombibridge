@@ -122,6 +122,8 @@ static shm_open_t p_shm_open; static ftruncate_t p_ftruncate; static mmap_t p_mm
 static sem_init_t p_sem_init; static sem_post_t p_sem_post;
 static pthread_create_t p_pthread_create; static usleep_t p_usleep;
 static usize (*p_fread)(void*,usize,usize,void*);
+// libc's memcpy (optimised; the shim's own byte loops are slow for video frames). 0 until resolved.
+static void* (*p_memcpy)(void*,const void*,usize);
 
 // minimal ELF32
 struct Ehdr{ u8 ident[16]; u16 type,machine; u32 version,entry,phoff,shoff,flags;
@@ -181,6 +183,7 @@ static void resolve_libc(){
     else if(streq(nm,"pthread_create")) p_pthread_create=(pthread_create_t)addr;
     else if(streq(nm,"usleep"))    p_usleep=(usleep_t)addr;
     else if(streq(nm,"fread"))     p_fread=(usize(*)(void*,usize,usize,void*))addr;
+    else if(streq(nm,"memcpy"))    p_memcpy=(void*(*)(void*,const void*,usize))addr;
   }
 }
 

@@ -252,6 +252,14 @@ static u32 g_setClusterDpi=CLUSTER_DENSITY, g_setMainDpi=MAIN_DENSITY, g_setDhu=
 #define CLUSTER_MAX_UNACKED 2
 #endif
 
+// Frames go into the ring with libc's memcpy (cluster_route runs on the SAL's AoaTransportReader
+// thread, which also receives the main display's video: a byte loop over ~250 KB key frames held
+// it up). The byte loop is only the fallback while memcpy is not resolved.
+static void cl_copy(void* d,const void* s,usize n){
+  if(p_memcpy){ p_memcpy(d,s,n); return; }
+  u8* o=(u8*)d; const u8* i=(const u8*)s; while(n--) *o++=*i++;
+}
+#define KBCV_COPY(d,s,n) cl_copy((d),(s),(usize)(n))
 #include "cluster_video_shm.h"
 #include "sdr_density.h"
 #include "settings_file.h"
@@ -525,8 +533,12 @@ static void cl_pv(char*& o,const char* k,u32 v){ if(!cl_room(o,cl_slen(k)+11u)) 
 static void cl_kv(char*& o,const char* k,u32 v){ if(!cl_room(o,cl_slen(k)+12u)) return; while(*k) *o++=*k++; o=u2dec(o,v); *o++=' '; }
 static void cl_ch(char*& o,char c){ if(cl_room(o,1)) *o++=c; }
 
+// Writes the three probe files. Only one caller at a time (g_flushing); the text buffer is static
+// because this runs on the ticker, whose stack is small.
+static volatile u32 g_flushing;
 static void cluster_flush(){
-  char b[2048]; char* o=b;
+  if(__sync_lock_test_and_set(&g_flushing,1u)) return;
+  static char b[2048]; char* o=b;
   g_clEnd=b+sizeof b-1; g_clCut=0;                 // one byte kept for the final newline
   cl_kv(o,"id=",g_clusterId==0xff?0:g_clusterId);
   cl_kv(o,"sdr_seen=",g_cl.sdrSeen); cl_kv(o,"sdr_patched=",g_cl.sdrPatched); cl_kv(o,"sdr_len=",g_cl.sdrLen);
@@ -566,6 +578,17 @@ static void cluster_flush(){
   write_file(CL_PATH,b,(usize)(o-b));
   write_file(CL_CFG_PATH,(const char*)g_cl.cfg,g_cl.cfgLen);
   write_file(CL_PREFIX_PATH,(const char*)g_cl.prefix,g_cl.prefixCount*64u);
+  __sync_lock_release(&g_flushing);
+}
+// The routes (cluster_route, cluster_input_route, sdr_queue_hook) run on the SAL's receive thread
+// (AoaTransportReader), which also carries the main display's video: they only ask for a flush and
+// the ticker writes the files at its next pass (<= 10 ms in a session, <= 100 ms outside one).
+// Before the ticker exists (the first SDR of a SAL start) the file is written right away.
+static u32 g_tickerUp;
+static volatile u32 g_flushReq;
+static void cl_flush_soon(){
+  if(g_tickerUp){ g_flushReq=1u; return; }
+  cluster_flush();
 }
 
 static void cluster_reset(){
@@ -625,7 +648,6 @@ static u32 g_dmPrev, g_secondIdrDone, g_secondIdrAt;          // reset per AA se
 #ifndef CLUSTER_SECOND_IDR_MS
 #define CLUSTER_SECOND_IDR_MS 1500
 #endif
-static u32 g_tickerUp;
 // The ticker thread outlives every AA session. g_clSession = 1 only between cluster_register and
 // the next GalReceiver::shutdown / init: outside it the ticker sends nothing (the MessageRouter is
 // shut down and the endpoints are about to be cleared). g_tickBusy = 1 while a tick is at work, so
@@ -1212,6 +1234,7 @@ static void* cl_ticker(void*){
     g_tickBusy=1; __sync_synchronize();          // store busy, then load session (see cluster_video_off)
     u32 session=g_clSession;
     if(session) cl_tick(now); else cl_tick_idle(now);
+    if(g_flushReq){ g_flushReq=0; cluster_flush(); }
     __sync_synchronize(); g_tickBusy=0;
     // No AA session: nothing to pace and nothing to poll - ten passes a second instead of a
     // hundred (the thread lives as long as the SAL). The first pass of a new session comes at
@@ -1267,7 +1290,7 @@ int cluster_route(void* /*self*/,u32 /*channel*/,u32 msgId,const void* bufref){
       }
     }
     if(id==0x0000) cl_ack_paced(an, g_kv ? g_pubSeq : 0u); else cl_ack();
-    if(id==0x0001 || g_cl.frames<=4 || (g_cl.frames&63u)==0) cluster_flush();
+    if(id==0x0001 || g_cl.frames<=4 || (g_cl.frames&63u)==0) cl_flush_soon();
     return 0;
   }
   if(id==0x8000){                                         // Setup {type}
@@ -1298,7 +1321,7 @@ int cluster_route(void* /*self*/,u32 /*channel*/,u32 msgId,const void* bufref){
   } else {
     g_cl.other++; g_cl.lastOtherId=id;
   }
-  cluster_flush();
+  cl_flush_soon();
   return 0;
 }
 // AA session over (GalReceiver::shutdown) or a new one: the cluster goes back to the stock map.
@@ -1326,12 +1349,12 @@ extern "C" __attribute__((used)) int sdr_queue_hook(u32 router,u32 channel,const
     u32 m=cl_rewrite_sdr(data,len,g_sdrBuf,sizeof g_sdrBuf);
     if(m && g_cl.sdrMainVideo==1){            // exactly one main video sink, else send stock bytes
       g_cl.sdrPatched++; g_cl.sdrLen=m;
-      cluster_flush();
+      cl_flush_soon();
       return q(router,channel,g_sdrBuf,m);
     }
     g_cl.sdrError++;
   }
-  cluster_flush();
+  cl_flush_soon();
   return q(router,channel,data,len);
 }
 
@@ -1350,7 +1373,7 @@ int cluster_input_route(void* /*self*/,u32 /*channel*/,u32 msgId,const void* buf
     cl_send_on(g_clusterInEp,0x8003,b,(u32)(o-b));
     g_cl.bindReplies++;
   }
-  cluster_flush();
+  cl_flush_soon();
   return 0;
 }
 static u32 g_clusterInVT[VT_MAX] __attribute__((aligned(8)));
@@ -1378,7 +1401,7 @@ static void cluster_register(void* receiver,u32 router){
   ep_init(g_clusterInEp,(u32)g_clusterInVT+8,router,iid);
   ((reg_t)ref(R_REGISTER))(receiver,g_clusterInEp);
   g_clusterId=id; g_clusterInId=iid;
-  cluster_flush();
+  cl_flush_soon();
   __sync_synchronize(); g_clSession=1;                    // both endpoints are registered
 }
 
