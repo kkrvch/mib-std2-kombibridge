@@ -1,7 +1,7 @@
 /*
  * Host test of native/src/nav_app_classify.h: synthetic sample grids built from each app's
- * palette (no car pictures here: they show real streets). Shares, shifts and the splash follow
- * what the composed cluster display shows.
+ * palette (no car pictures here: they show real streets). Shares, shifts, noise and the splash
+ * follow what the composed cluster display shows.
  */
 #include <stdio.h>
 #include "../../native/src/nav_app_classify.h"
@@ -32,6 +32,20 @@ static void fill(const struct part *p, unsigned np, int shift)
     for (i = N - 1; i > 0; i--) { unsigned j = next_rnd() % (i + 1u), t = grid[i]; grid[i] = grid[j]; grid[j] = t; }
 }
 
+/* the decoder's error on each sample: every channel independently within +-d */
+static void noise(int d)
+{
+    unsigned i;
+    for (i = 0; i < N; i++) {
+        int c[3], k;
+        for (k = 0; k < 3; k++) {
+            c[k] = (int)((grid[i] >> (16 - 8 * k)) & 255u) + (int)(next_rnd() % (2u * (unsigned)d + 1u)) - d;
+            c[k] = c[k] < 0 ? 0 : c[k] > 255 ? 255 : c[k];
+        }
+        grid[i] = rgb(c[0], c[1], c[2]);
+    }
+}
+
 static void expect(const char *what, int want)
 {
     unsigned c[NAVAPP_COUNT];
@@ -57,11 +71,24 @@ int main(void)
         { struct part p[] = { { rgb(44, 50, 68), 15 }, { rgb(46, 54, 72), 7 }, { rgb(54, 65, 84), 4 }, { rgb(56, 63, 90), 3 },
                               { rgb(21, 24, 188), 4 } }; fill(p, 5, s);
           snprintf(name, sizeof name, "Yandex night, shift %d", s); expect(name, NAVAPP_YANDEX); }
-        { struct part p[] = { { rgb(253, 251, 249), 30 } }; fill(p, 1, s);
-          snprintf(name, sizeof name, "Yandex day, shift %d", s); expect(name, NAVAPP_YANDEX); }
         { struct part p[] = { { rgb(0, 0, 0), 72 }, { rgb(40, 42, 44), 19 }, { rgb(19, 19, 19), 8 } }; fill(p, 3, s > 0 ? s : 0);
           snprintf(name, sizeof name, "2GIS, shift %d", s > 0 ? s : 0); expect(name, NAVAPP_2GIS); }
     }
+    /* Day Waze and day Yandex are 2 apart per channel: they are told apart on the colours as they
+     * are (the cluster shows them unchanged), with the decoder's error per sample, not a shift. */
+    for (s = 0; s < 3; s++) {
+        char name[64];
+        { struct part p[] = { { rgb(253, 251, 249), 20 }, { rgb(254, 252, 251), 10 } }; fill(p, 2, 0); noise(1);
+          snprintf(name, sizeof name, "Yandex day, noise, run %d", s); expect(name, NAVAPP_YANDEX); }
+        { struct part p[] = { { rgb(251, 249, 247), 25 }, { rgb(252, 250, 248), 10 } }; fill(p, 2, 0); noise(1);
+          snprintf(name, sizeof name, "Yango day, noise, run %d", s); expect(name, NAVAPP_YANDEX); }
+        { struct part p[] = { { rgb(251, 252, 249), 58 }, { rgb(36, 38, 39), 3 } }; fill(p, 2, 0); noise(1);
+          snprintf(name, sizeof name, "Waze day, noise, run %d", s); expect(name, NAVAPP_WAZE); }
+    }
+    { struct part p[] = { { rgb(251, 252, 249), 30 }, { rgb(253, 251, 249), 25 } }; fill(p, 2, 0);
+      expect("day Waze ahead of day Yandex", NAVAPP_WAZE); }
+    { struct part p[] = { { rgb(253, 251, 249), 30 }, { rgb(251, 252, 249), 25 } }; fill(p, 2, 0);
+      expect("day Yandex ahead of day Waze", NAVAPP_YANDEX); }
     { struct part p[] = { { rgb(0, 0, 0), 20 }, { rgb(40, 42, 44), 62 }, { rgb(19, 19, 19), 10 } }; fill(p, 3, 0);
       expect("2GIS with a large plate (small insets)", NAVAPP_2GIS); }
     { struct part p[] = { { rgb(2, 2, 2), 97 }, { rgb(52, 52, 52), 2 } }; fill(p, 2, 0);
