@@ -11,7 +11,8 @@ package de.aatokombi;
  * still runs then) or the AA session ends. The tables of the build (app-insets.txt next to
  * Config.java, and app-insets-800.txt for the 12.3" AID, which the libgal uses instead when
  * libkb_dm.so has found that cluster) are installed when the unit has none, or still has an
- * earlier build's default table (its first line is HEADER). Java 1.3 source; never throws.
+ * earlier build's default table (its first line is HEADER); the lines saved in the menu
+ * (InsetsEditor.SAVED_MARK, at the end) are kept. Java 1.3 source; never throws.
  */
 public final class ClusterInsets {
     private ClusterInsets() {}
@@ -124,10 +125,21 @@ public final class ClusterInsets {
         return t < HIDE ? HIDE : t > WIDE ? WIDE : t;
     }
 
-    /** Whether a table on the unit may be replaced by the build's: none, or a default one that differs. */
+    /**
+     * Whether a table on the unit may be replaced by the build's: none, or a default one whose
+     * default part (before the lines saved in the menu) differs.
+     */
     static boolean replaceTable(String onUnit, String build) {
         if (onUnit == null) return true;
-        return onUnit.startsWith(HEADER) && !onUnit.equals(build);
+        String def = InsetsEditor.defaultPart(onUnit);
+        return def.startsWith(HEADER) && !def.equals(build);
+    }
+
+    /** The table to install: the build's, and the lines saved in the menu from the unit's. */
+    static String newTable(String onUnit, String build) {
+        String saved = InsetsEditor.savedBlock(onUnit);
+        if (saved.length() == 0) return build;
+        return (build.endsWith("\n") ? build : build + "\n") + saved;
     }
 
     /**
@@ -139,6 +151,7 @@ public final class ClusterInsets {
         if (installed) return;
         installed = true;
         try {
+            InsetsEditor.drop(null);                    // an edit of an earlier HMI run is not kept
             installTable(TABLE_FILE, AppInsetsDefault.TEXT, "insets table");
             installTable(TABLE_FILE_800, AppInsetsDefault.TEXT_800, "insets table 800x480");
             if (parse(read(TEMPLATE_FILE)) < 0) {
@@ -153,7 +166,7 @@ public final class ClusterInsets {
     private static void installTable(String file, String build, String what) {
         String unit = read(file);
         if (replaceTable(unit, build)) {
-            write(file, build);
+            write(file, newTable(unit, build));
             ClusterVideo.log(what + " " + (unit == null ? "installed" : "updated to the build's default"));
         } else if (unit != null && !unit.startsWith(HEADER)) {
             ClusterVideo.log(what + ": the unit's own (no default header), kept");
@@ -195,6 +208,7 @@ public final class ClusterInsets {
     public static String restoreTable() {
         write(TABLE_FILE, AppInsetsDefault.TEXT);
         write(TABLE_FILE_800, AppInsetsDefault.TEXT_800);
+        InsetsEditor.drop("default tables restored");
         ClusterVideo.log("insets tables: the build's defaults restored (GEM)");
         return "Default insets tables restored";
     }

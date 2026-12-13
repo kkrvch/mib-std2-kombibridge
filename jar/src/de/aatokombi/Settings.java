@@ -66,8 +66,12 @@ public final class Settings {
     static final int ACTION_RESET = 9072;
     static final int ACTION_TABLE = 9073;
     static final int ACTION_DM_GUARD = 9074;
+    static final int ACTION_SAVE_INSETS = 9075;
+    /** The insets editor's sliders: top, bottom, left, right (InsetsEditor). */
+    static final int KEY_INSET_FIRST = 9013;
+    static final int KEY_INSET_LAST = 9016;
     static final int STATUS_FIRST = 9101;
-    static final int STATUS_LAST = 9108;
+    static final int STATUS_LAST = 9109;
 
     private static int[] values;
     private static int[] defaults;
@@ -188,7 +192,7 @@ public final class Settings {
         load();
         int k = (int) key;
         return index(k) >= 0 || k == KEY_TEMPLATE || k == KEY_DEBUG_LOG || (k >= STATUS_FIRST && k <= STATUS_LAST)
-                || isAction(k);
+                || (k >= KEY_INSET_FIRST && k <= KEY_INSET_LAST) || isAction(k);
     }
 
     /** The menu reads an int. */
@@ -196,6 +200,7 @@ public final class Settings {
         load();
         int k = (int) key;
         if (k == KEY_TEMPLATE) return ClusterInsets.current();
+        if (k >= KEY_INSET_FIRST && k <= KEY_INSET_LAST) return InsetsEditor.read(k - KEY_INSET_FIRST);
         if (k == KEY_DEBUG_LOG) return Config.Advanced.LOG_LEVEL <= MIBLogger.DEBUG ? 1 : 0;
         int i = index(k);
         return i >= 0 ? values[i] : 0;
@@ -220,6 +225,11 @@ public final class Settings {
         ClusterVideo.log("GEM write " + k + " = " + v);
         try {
             if (k == KEY_TEMPLATE) { ClusterInsets.set(v); return; }
+            if (k >= KEY_INSET_FIRST && k <= KEY_INSET_LAST) {
+                String r = InsetsEditor.write(k - KEY_INSET_FIRST, v);
+                if (r.length() > 0) lastAction = r;
+                return;
+            }
             if (k == KEY_DEBUG_LOG) { k = 9062; v = v != 0 ? MIBLogger.DEBUG : MIBLogger.INFO; }
             if (isAction(k)) {
                 if (v == 0 || !firstWrite(k)) return;
@@ -227,6 +237,7 @@ public final class Settings {
                 else if (k == ACTION_COPY_LOGS) lastAction = LogCopy.copy();
                 else if (k == ACTION_RESET) reset();
                 else if (k == ACTION_DM_GUARD) lastAction = DmGuard.reset();
+                else if (k == ACTION_SAVE_INSETS) lastAction = InsetsEditor.save();
                 else lastAction = ClusterInsets.restoreTable();
                 return;
             }
@@ -245,7 +256,7 @@ public final class Settings {
 
     private static boolean isAction(int k) {
         return k == ACTION_RECONNECT || k == ACTION_COPY_LOGS || k == ACTION_RESET || k == ACTION_TABLE
-                || k == ACTION_DM_GUARD;
+                || k == ACTION_DM_GUARD || k == ACTION_SAVE_INSETS;
     }
 
     private static int lastActionKey;
@@ -301,6 +312,7 @@ public final class Settings {
                 case 9106: return lastAction;
                 case 9107: return read(FILE) == null ? "build defaults" : "changed";
                 case 9108: return DmGuard.text();
+                case 9109: return InsetsEditor.status();
                 default: return "";
             }
         } catch (Throwable t) {

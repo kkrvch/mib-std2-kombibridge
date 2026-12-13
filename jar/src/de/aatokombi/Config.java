@@ -300,7 +300,8 @@ public final class Config {
          * templates there, hide / narrow / medium / wide (hide: insets that leave the app no room for
          * its cards), chosen on the AA map with INSETS_KEY, and lines only for the time of route
          * guidance. On the AA map the cluster's map scale shows the template: hide 0 m, narrow 50 m,
-         * medium 100 m, wide 200 m.
+         * medium 100 m, wide 200 m. The menu's Insets screen changes the line for the app, template and
+         * guidance of the moment on the fly and saves it on the unit, kept over later builds' tables.
          */
         public static final class InsetsKey {
             private InsetsKey() {}

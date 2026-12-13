@@ -258,6 +258,7 @@ public final class ClusterVideo {
                 log("mode key held without an AA cluster session: ignored");
             }
         }
+        InsetsEditor.poll();
         long now = System.currentTimeMillis();
         if (now - readMs < READ_MS) {
             return;

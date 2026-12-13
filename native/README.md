@@ -175,8 +175,17 @@ waze      150 260 470 470                   # no template: for all four
 - libgal (`shim/src/cluster_sink.h`, `shim/src/app_insets.h`) sends the matching line, else (if a
   line's insets were sent before) the insets of the connection. The table is read when the app,
   the template or the guidance state changes and at every start of the video.
-- Finding the values: `echo "150 260 470 470" > /dev/shmem/aa_cluster_insets` sends insets at once
-  and wins over the table while the file exists; remove it to return to the table.
+- Finding the values: the menu's Insets screen (GEM, AAtoKombi > Insets) shows the line for now
+  (the app, the template and `guide` during guidance, even when the table has no such line yet)
+  and four sliders, top / bottom / left / right; a move is sent at once. On the 12.3" AID it edits
+  `app-insets-800` (the 800x480 frame; the sliders stop at its size). "Save these insets"
+  writes the line to the block `# Saved in the menu` at the end of the table on the unit: those
+  lines win over the ones above, a new build replaces only the default part, and "Restore the
+  default table" removes the block. An edit that is not saved is dropped when the line changes
+  (another app, template or guidance state), when the AA session ends and at the HMI start.
+- Without the menu: `echo "150 260 470 470" > /dev/shmem/aa_cluster_insets` sends insets at once
+  and wins over the table while the file exists; remove it to return to the table (the menu's
+  sliders use the same file).
 - No table: no detection, nothing changes. A crash during a Screen call switches detection off
   until the next reboot.
 

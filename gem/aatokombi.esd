@@ -148,9 +148,62 @@ keyValue
     label   "Template, insets sent:"
     poll    1000
 
+keyValue
+    value   String sys 0x00000000 0
+    label   "Insets of the line below (app, template, guide), shown at once"
+    poll    0
+
+keyValue
+    value   String hmi 0x01be00df 9109
+    label   "Line:"
+    poll    1000
+
+slider
+    value   hmi 0x01be00df 9013
+    limits  absolute 0 719
+    label   "Top"
+    poll    1000
+
+slider
+    value   hmi 0x01be00df 9014
+    limits  absolute 0 719
+    label   "Bottom"
+    poll    1000
+
+slider
+    value   hmi 0x01be00df 9015
+    limits  absolute 0 1279
+    label   "Left"
+    poll    1000
+
+slider
+    value   hmi 0x01be00df 9016
+    limits  absolute 0 1279
+    label   "Right"
+    poll    1000
+
+button
+    value   int hmi 0x01be00df 9075 1
+    label   "Save these insets"
+
+keyValue
+    value   String sys 0x00000000 0
+    label   "Not saved: dropped when the line changes or AA disconnects"
+    poll    0
+
 button
     value   int hmi 0x01be00df 9073 1
     label   "Restore the default table"
+
+keyValue
+    value   String sys 0x00000000 0
+    label   "Restoring also removes the insets saved here"
+    poll    0
+
+keyValue
+    value   String hmi 0x01be00df 9106
+    label   "Last action:"
+    poll    1000
 
 ###########################################################################################
 screen AAtoKombi_Manoeuvre AAtoKombi

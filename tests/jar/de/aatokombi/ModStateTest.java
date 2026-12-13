@@ -134,6 +134,69 @@ public final class ModStateTest {
         ok("save: nothing saved yet", ClusterInsets.needsSave(ClusterInsets.NARROW, -1));
         ok("save: the same as saved: no write", !ClusterInsets.needsSave(ClusterInsets.MEDIUM, ClusterInsets.MEDIUM));
         ok("save: no template: no write", !ClusterInsets.needsSave(-1, ClusterInsets.MEDIUM));
+        insetsEditor();
+    }
+
+    private static String ins(int[] v) {
+        return v == null ? null : v[0] + " " + v[1] + " " + v[2] + " " + v[3];
+    }
+
+    /** The menu's insets editor: the line it edits, the lookup as the libgal's, the saved block. */
+    private static void insetsEditor() {
+        eq("a known app", InsetsEditor.app("yandex\n"), "yandex");
+        eq("none yet: default", InsetsEditor.app("none\n"), "default");
+        eq("unknown: default", InsetsEditor.app("unknown"), "default");
+        eq("no file: default", InsetsEditor.app(null), "default");
+        eq("key with guide", InsetsEditor.key("waze", "wide", true), "waze wide guide");
+        eq("key without", InsetsEditor.key("waze", "wide", false), "waze wide");
+        eq("line words", InsetsEditor.parseLine("  yandex\tmedium  guide 140, 150 400 400 ")[0], "yandex medium guide");
+        ok("comment / short / bad lines", InsetsEditor.parseLine("# x 1 2 3 4") == null
+                && InsetsEditor.parseLine("yandex 1 2 3") == null && InsetsEditor.parseLine("yandex 1 2 3 x4") == null);
+
+        String b = AppInsetsDefault.TEXT;
+        String[] f = new String[1];
+        eq("its own guide line", ins(InsetsEditor.lookup(b, "yandex", "medium", true, f)), "140 150 400 400");
+        eq("... from", f[0], "yandex medium guide");
+        eq("no guide line: the template's", ins(InsetsEditor.lookup(b, "waze", "medium", true, f)), "140 260 370 370");
+        eq("... from", f[0], "waze medium");
+        eq("an app without a hide line: default's", ins(InsetsEditor.lookup(b, "2gis", "hide", false, f)), "0 719 639 640");
+        eq("... from", f[0], "default hide");
+        eq("default", ins(InsetsEditor.lookup(b, "default", "wide", true, f)), "160 260 70 70");
+        eq("2gis (a digit first)", ins(InsetsEditor.lookup(b, "2gis", "medium", true, f)), "170 300 355 355");
+        ok("no table", InsetsEditor.lookup(null, "waze", "wide", false, f) == null);
+        eq("a line for all templates, the last of equals",
+                ins(InsetsEditor.lookup("waze 1 2 3 4\nwaze 5 6 7 8\nwaze guide 9 9 9 9\n", "waze", "wide", false, f)), "5 6 7 8");
+
+        int[] v = {141, 151, 401, 402};
+        String t1 = InsetsEditor.withSaved(b, "waze medium guide", v);
+        ok("saved: the default part stays", t1.startsWith(b));
+        eq("saved: the new line wins", ins(InsetsEditor.lookup(t1, "waze", "medium", true, f)), "141 151 401 402");
+        eq("... as its own line", f[0], "waze medium guide");
+        eq("saved: without guidance the old line", ins(InsetsEditor.lookup(t1, "waze", "medium", false, null)), "140 260 370 370");
+        String t2 = InsetsEditor.withSaved(t1, "yandex medium guide", new int[]{1, 2, 3, 4});
+        String t3 = InsetsEditor.withSaved(t2, "waze medium guide", new int[]{5, 6, 7, 8});
+        eq("saved over a default line of the same key", ins(InsetsEditor.lookup(t2, "yandex", "medium", true, null)), "1 2 3 4");
+        eq("saved again: replaced", ins(InsetsEditor.lookup(t3, "waze", "medium", true, null)), "5 6 7 8");
+        ok("one mark, one line per key", t3.indexOf(InsetsEditor.SAVED_MARK) == t3.lastIndexOf(InsetsEditor.SAVED_MARK)
+                && t3.indexOf("waze medium guide 141") < 0 && t3.indexOf("yandex medium guide 1 2 3 4") > 0);
+        eq("the default part", InsetsEditor.defaultPart(t3), b);
+        ok("the block", InsetsEditor.savedBlock(t3).startsWith(InsetsEditor.SAVED_MARK) && InsetsEditor.savedBlock(b).length() == 0);
+        ok("a saved line in a table without a newline at the end",
+                InsetsEditor.withSaved("google 1 2 3 4", "google wide", v).startsWith("google 1 2 3 4\n" + InsetsEditor.SAVED_MARK));
+
+        String older = ClusterInsets.HEADER + " old\nx 1 2 3 4\n" + InsetsEditor.savedBlock(t3);
+        ok("the same default with saved lines: nothing to write", !ClusterInsets.replaceTable(t3, b));
+        ok("an older default with saved lines: replaced", ClusterInsets.replaceTable(older, b));
+        eq("... the saved lines kept", ClusterInsets.newTable(older, b), t3);
+        eq("no saved lines: the build's", ClusterInsets.newTable(ClusterInsets.HEADER + " old\n", b), b);
+        eq("no table: the build's", ClusterInsets.newTable(null, b), b);
+
+        eq("inside the frame", ins(InsetsEditor.fit(new int[]{100, 200, 300, 400}, 0, 600, 1280, 720)), "519 200 300 400");
+        eq("not below 0", ins(InsetsEditor.fit(new int[]{100, 200, 300, 400}, 2, -5, 1280, 720)), "100 200 0 400");
+        eq("right", ins(InsetsEditor.fit(new int[]{100, 200, 300, 400}, 3, 1279, 1280, 720)), "100 200 300 979");
+        eq("800x480 frame", ins(InsetsEditor.fit(new int[]{50, 35, 300, 300}, 3, 1279, 800, 480)), "50 35 300 499");
+        ok("the slider keys are ours", Settings.owns(9013) && Settings.owns(9016) && Settings.owns(9075) && Settings.owns(9109)
+                && !Settings.owns(9017));
     }
 
     /** The GEM menu's settings: the file format, the keys, the probe lines. */
@@ -176,7 +239,7 @@ public final class ModStateTest {
             count++;
             if (t.length != 6 || !"int".equals(t[1]) || !"hmi".equals(t[2])) { buttons = false; System.out.println("    button: " + esd.substring(s, e)); }
         }
-        ok("buttons (" + count + ") write an int value", buttons && count == 5);
+        ok("buttons (" + count + ") write an int value", buttons && count == 6);
         Settings.writeString(9001, "x");   // not a number: logged, nothing written
     }
 

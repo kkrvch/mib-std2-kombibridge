@@ -568,9 +568,6 @@ static void cl_pv(char*& o,const char* k,u32 v){ if(!cl_room(o,cl_slen(k)+11u)) 
 static void cl_kv(char*& o,const char* k,u32 v){ if(!cl_room(o,cl_slen(k)+12u)) return; while(*k) *o++=*k++; o=u2dec(o,v); *o++=' '; }
 static void cl_ch(char*& o,char c){ if(cl_room(o,1)) *o++=c; }
 
-// Writes the three probe files. Only one caller at a time (g_flushing); the text buffer is static
-// because this runs on the ticker, whose stack is small.
-static volatile u32 g_flushing;
 // libkb_dm.so's crash-guard state ("dm_hook=<on|off-file|off-sd|off-crashes> dm_strikes=<n>",
 // native/src/dm_hook.c), copied into the probe; "dm_hook=-" when libkb_dm has not written it.
 #define CLUSTER_DM_GUARD_FILE "/dev/shmem/aatokombi-dm-guard"
@@ -582,6 +579,9 @@ static void cl_put_dm_guard(char*& o){
   if(!n){ cl_put(o,"dm_hook=-"); return; }
   for(usize i=0; i<n && t[i]>=' ' && t[i]<0x7f; i++) cl_ch(o,t[i]);
 }
+// Writes the three probe files. Only one caller at a time (g_flushing); the text buffer is static
+// because this runs on the ticker, whose stack is small.
+static volatile u32 g_flushing;
 static void cluster_flush(){
   if(__sync_lock_test_and_set(&g_flushing,1u)) return;
   static char b[2048]; char* o=b;
