@@ -89,20 +89,6 @@ public final class AANavReader implements Runnable {
      * ring step before it (route joined on the ring, after a recalculation) is flagged instead, and
      * the caller draws the stock EXIT_ROUNDABOUT glyph. Host-testable, one instance per reader.
      */
-    /** How close the exit must be for exitGlyphNow (m). */
-    static final int ROUNDABOUT_EXIT_METERS = 15;
-
-    /**
-     * "Leave the roundabout" (event 12) with the exit ROUNDABOUT_EXIT_METERS or closer: the stock
-     * exit glyph instead of the ring. No countdown from the phone (0 m and 0 s) is not "close".
-     */
-    static boolean exitGlyphNow(int event, int dist, int time) {
-        int m = ROUNDABOUT_EXIT_METERS;
-        if (event != 12 || m <= 0) return false;
-        if (dist <= 0 && time <= 0) return false;
-        return dist <= m;
-    }
-
     static final class RingMemory {
         private int lastEvent = 0;        // event of the current step
         private int prevStepEvent = 0;    // event of the step before it
@@ -504,7 +490,7 @@ public final class AANavReader implements Runnable {
         angle = ringFix[0];
         number = ringFix[1];
         side = ringFix[3];
-        boolean exitOnlyStep = ringFix[2] == 1 || exitGlyphNow(event, dist, time);
+        boolean exitOnlyStep = ringFix[2] == 1;
         int effAngle = effectiveAngle(event, angle, number);    // real bearing (Maps) or synth from exit number (Yandex)
         // The manoeuvre's own glyph. It is what maneuver_1 shows once the manoeuvre is near; while it
         // is still far, maneuver_1 shows FOLLOW_STREET and this glyph can only appear as the preview
@@ -516,8 +502,8 @@ public final class AANavReader implements Runnable {
             mainElement = (side == 1) ? MAIN_ELEMENT_EXIT_ROUNDABOUT_TRS_LEFT : MAIN_ELEMENT_EXIT_ROUNDABOUT_TRS_RIGHT;
             direction = 0;
         }
-        // Exit-road spoke on a roundabout, "" otherwise (and none on the exit glyph).
-        String sideStreets = exitOnlyStep ? "" : buildRingSideStreets(event, effAngle);
+        // Exit-road spoke on a roundabout, "" otherwise.
+        String sideStreets = buildRingSideStreets(event, effAngle);
 
         if (imminent || Config.Navigation.SHOW_NEXT_MANEUVER || !Config.ManeuverStages.FOLLOW_STREET) {
             // Multi-spoke junction schematic (JunctionSchematic) -- STRICTLY gated on top of the

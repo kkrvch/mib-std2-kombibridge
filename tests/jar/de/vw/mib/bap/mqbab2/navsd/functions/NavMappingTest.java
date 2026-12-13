@@ -412,14 +412,6 @@ public final class NavMappingTest {
     }
 
     private static void ringContinuity() {
-        int em = AANavReader.ROUNDABOUT_EXIT_METERS;
-        if (em > 0) {
-            eq("exit step close: exit glyph", String.valueOf(AANavReader.exitGlyphNow(12, em, 3)), "true");
-            eq("exit step at 1 m: exit glyph", String.valueOf(AANavReader.exitGlyphNow(12, 1, 1)), "true");
-            eq("exit step further: ring", String.valueOf(AANavReader.exitGlyphNow(12, em + 1, 5)), "false");
-            eq("exit step without a countdown: ring", String.valueOf(AANavReader.exitGlyphNow(12, 0, 0)), "false");
-            eq("ring step close: still the ring", String.valueOf(AANavReader.exitGlyphNow(13, 5, 1)), "false");
-        }
         AANavReader.RingMemory r = new AANavReader.RingMemory();
         eq("approach: ring step as sent",   ringOut(r, 13, 225, 3), "225/3");
         eq("on the ring: bare exit keeps it", ringOut(r, 12, 0, 0), "225/3");
