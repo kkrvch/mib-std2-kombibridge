@@ -27,7 +27,8 @@ public final class InsetsEditor {
     static final int W = 1280, H = 720, W800 = 800, H800 = 480;
     /** The libgal reads at most 4095 bytes of the table. */
     static final int TABLE_MAX = 4000;
-    private static final String[] APPS = {"google", "waze", "yandex", "2gis"};
+    /** The apps the detection reports (native/src/nav_app_classify.h); "default" covers the rest. */
+    static final String[] APPS = {"google", "waze", "yandex", "2gis"};
     private static final String[] SIDES = {"top", "bottom", "left", "right"};
 
     private static int[] edit;

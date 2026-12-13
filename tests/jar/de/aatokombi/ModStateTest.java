@@ -111,6 +111,8 @@ public final class ModStateTest {
         ok("the 12.3-inch table has a default line per template", b8.indexOf("default hide") >= 0
                 && b8.indexOf("default narrow") >= 0 && b8.indexOf("default medium") >= 0 && b8.indexOf("default wide") >= 0);
         ok("the two tables differ", !b8.equals(b));
+        tableLines("app-insets.txt", b, InsetsEditor.W, InsetsEditor.H);
+        tableLines("app-insets-800.txt", b8, InsetsEditor.W800, InsetsEditor.H800);
         ok("no table on the unit: install", ClusterInsets.replaceTable(null, b));
         ok("the same default: nothing to write", !ClusterInsets.replaceTable(b, b));
         ok("an older default: replaced", ClusterInsets.replaceTable(ClusterInsets.HEADER + " old\nx 1 2 3 4\n", b));
@@ -137,6 +139,47 @@ public final class ModStateTest {
         insetsEditor();
     }
 
+    /**
+     * Every line of a build's insets table as the libgal reads it: an app the detection reports (or
+     * default), then [hide|narrow|medium|wide] [guide], four numbers, and top + bottom, left + right
+     * inside the frame w x h (the libgal drops such a line on the unit without a word).
+     */
+    private static void tableLines(String file, String table, int w, int h) {
+        int p = 0, n = 0, bad = 0;
+        while (p < table.length()) {
+            int e = table.indexOf('\n', p);
+            if (e < 0) e = table.length();
+            String line = table.substring(p, e).trim();
+            p = e + 1;
+            n++;
+            if (line.length() == 0 || line.charAt(0) == '#') continue;
+            String why = tableLineError(line, w, h);
+            if (why != null) {
+                bad++;
+                ok(file + " line " + n + " \"" + line + "\": " + why, false);
+            }
+        }
+        if (bad == 0) ok(file + ": every line valid", true);
+    }
+
+    private static String tableLineError(String line, int w, int h) {
+        String[] l = InsetsEditor.parseLine(line);
+        if (l == null) return "not <app> [template] [guide] and four numbers";
+        java.util.StringTokenizer st = new java.util.StringTokenizer(l[0], " ");
+        String app = st.nextToken();
+        boolean known = "default".equals(app);
+        for (int i = 0; i < InsetsEditor.APPS.length; i++) known |= InsetsEditor.APPS[i].equals(app);
+        if (!known) return "unknown app \"" + app + "\" (default, google, waze, yandex, 2gis)";
+        String x = st.hasMoreTokens() ? st.nextToken() : null;
+        if (x != null && ClusterInsets.parse(x) >= 0) x = st.hasMoreTokens() ? st.nextToken() : null;
+        if (x != null && "guide".equals(x)) x = st.hasMoreTokens() ? st.nextToken() : null;
+        if (x != null) return "unexpected word \"" + x + "\" (template, then guide)";
+        int t = Integer.parseInt(l[1]), b = Integer.parseInt(l[2]), le = Integer.parseInt(l[3]), r = Integer.parseInt(l[4]);
+        if (t + b >= h) return "top + bottom = " + (t + b) + ", must be below " + h;
+        if (le + r >= w) return "left + right = " + (le + r) + ", must be below " + w;
+        return null;
+    }
+
     private static String ins(int[] v) {
         return v == null ? null : v[0] + " " + v[1] + " " + v[2] + " " + v[3];
     }
@@ -153,7 +196,15 @@ public final class ModStateTest {
         ok("comment / short / bad lines", InsetsEditor.parseLine("# x 1 2 3 4") == null
                 && InsetsEditor.parseLine("yandex 1 2 3") == null && InsetsEditor.parseLine("yandex 1 2 3 x4") == null);
 
-        String b = AppInsetsDefault.TEXT;
+        // a table of its own: the build's table (app-insets.txt) is the owner's to edit
+        String b = ClusterInsets.HEADER + " (test table)\n# a comment\n"
+                + "default hide 0 719 639 640\n"
+                + "default wide 160 260 70 70\n"
+                + "waze medium 140 260 370 370\n"
+                + "yandex medium 140 260 400 400\n"
+                + "yandex medium guide 140 150 400 400\n"
+                + "2gis medium 170 260 355 355\n"
+                + "2gis medium guide 170 300 355 355\n";
         String[] f = new String[1];
         eq("its own guide line", ins(InsetsEditor.lookup(b, "yandex", "medium", true, f)), "140 150 400 400");
         eq("... from", f[0], "yandex medium guide");
