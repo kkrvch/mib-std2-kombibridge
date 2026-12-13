@@ -69,6 +69,8 @@ public class AndroidAutoTarget
     private /*final*/ String _classname;
     private ASLAndroidAutoExBoxServiceImpl apiImpl;
     private NavigationHandler navigationHandler;
+    /** AAtoKombi: the Mute key's pause / resume of AA media, repaired (see de.aatokombi.MutePause). */
+    private de.aatokombi.MutePause mutePause = new de.aatokombi.MutePause();
     // NOTE: the old jxe->jar conversion (ghcr.io/adi961/jxe2jar) corrupted these large int
     // constants. The fixed converter (tools/jxe2jar) yields exactly these values from the stock
     // AndroidAutoTarget, so they are now confirmed against the unit's own bytecode.
@@ -165,7 +167,89 @@ public class AndroidAutoTarget
         if (this.isTraceEnabled()) {
             this.trace("Target AndroidAuto - got an event! target is set, call event handling");
         }
+        int eventId = eventGeneric.getReceiverEventId();
+        if (eventId == de.aatokombi.MutePause.EV_USERMUTE_IS_ACTIVE) {
+            this.userMuteEvent(eventGeneric);
+            return;
+        }
         this.aslEventHandler.handleEvent(eventGeneric);
+        if (de.aatokombi.MutePause.focusEvent(eventId)) {
+            this.afterFocusChange("event " + eventId, -1);
+        }
+    }
+
+    /**
+     * AAtoKombi: ASL_SOUND_USERMUTE_IS_ACTIVE. The stock handler runs unchanged; the AA state it
+     * decides on is read before it, and MEDIA_PLAY is sent after it when the stock condition no
+     * longer holds after a pause made by the mute (de.aatokombi.MutePause).
+     */
+    private void userMuteEvent(EventGeneric eventGeneric) throws Exception {
+        boolean read = false;
+        boolean started = false;
+        boolean active = false;
+        boolean wasStarted = false;
+        int focus = 0;
+        int last = 0;
+        int ent = 0;
+        try {
+            started = eventGeneric.getBoolean(0);
+            active = eventGeneric.getBoolean(1);
+            wasStarted = this.properties.isUserMuteStarted();
+            focus = this.properties.getCurrentAudioFocusState();
+            last = this.properties.getLastAudioFocusState();
+            ent = this.properties.getEntertainmentState();
+            read = true;
+        } catch (Throwable t) { de.aatokombi.Quiet.note("AndroidAutoTarget#mute1", t); }
+        this.aslEventHandler.handleEvent(eventGeneric);
+        if (!read) {
+            return;
+        }
+        try {
+            boolean connected = this.startupHandler.isDeviceConnected() && this.startupHandler.isDSI2Registered();
+            boolean wasPaused = this.mutePause.paused();
+            boolean play = this.mutePause.onUserMute(started, wasStarted, focus, last, ent, connected);
+            if (de.aatokombi.MutePause.logging()) {
+                de.aatokombi.MutePause.debug("user mute started=" + started + " active=" + active
+                        + " (before: started=" + wasStarted + " focus=" + focus + " last=" + last + " ent=" + ent
+                        + " paused=" + wasPaused + ") -> paused=" + this.mutePause.paused()
+                        + (play ? ", sending MEDIA_PLAY" : ""));
+            }
+            if (play) {
+                DSIAndroidAuto2 dsi = this.getDSIAndroidAuto2();
+                if (dsi != null) {
+                    // the stock demute sends exactly this pair
+                    dsi.postButtonEvent(de.aatokombi.MutePause.BUTTON_MEDIA_PLAY, 0);
+                    dsi.postButtonEvent(de.aatokombi.MutePause.BUTTON_MEDIA_PLAY, 1);
+                }
+            }
+        } catch (Throwable t) { de.aatokombi.Quiet.note("AndroidAutoTarget#mute2", t); }
+    }
+
+    /**
+     * AAtoKombi: after a stock handler that may have set the entertainment volume lock during a
+     * pause made by the mute: release it again, and on the phone's GAIN request ask for the stock
+     * demute again (de.aatokombi.MutePause). request: the phone's focus request, -1 for an ASL event.
+     */
+    private void afterFocusChange(String what, int request) {
+        try {
+            boolean muteActive = this.properties.isUserMuteActive();
+            int focus = this.properties.getCurrentAudioFocusState();
+            int last = this.properties.getLastAudioFocusState();
+            int ent = this.properties.getEntertainmentState();
+            boolean wasPaused = this.mutePause.paused();
+            boolean release = this.mutePause.releaseLock(muteActive, last, ent);
+            boolean demute = release && de.aatokombi.MutePause.askDemuteAgain(request, muteActive);
+            if (release) {
+                this.audioHandler.releaseEntertainmentVolumeLock();
+            }
+            if (demute) {
+                this.sendSafe(ServiceManager.mGenericEventFactory.newEvent(de.aatokombi.MutePause.EV_RELEASE_USER_MUTE));
+            }
+            if ((wasPaused || request >= 0) && de.aatokombi.MutePause.logging()) {
+                de.aatokombi.MutePause.debug(what + " -> " + this.mutePause.state(focus, last, ent, muteActive)
+                        + (release ? ", volume lock released" : "") + (demute ? ", demute asked again" : ""));
+            }
+        } catch (Throwable t) { de.aatokombi.Quiet.note("AndroidAutoTarget#mute3", t); }
     }
 
     public void initializeDSI() {
@@ -315,6 +399,10 @@ public class AndroidAutoTarget
 
     public void dsiAndroidAuto2AudioFocusRequestNotification(int n, int n2) {
         this.dsihandler.handleDsiAndroidAuto2AudioFocusRequestNotification(n, n2);
+        // AAtoKombi: n = AUDIOFOCUSREQUEST_*, handled by the stock only with valid flag n2 == 1
+        if (n2 == 1) {
+            this.afterFocusChange("phone focus request " + n, n);
+        }
     }
 
     public void dsiAndroidAuto2AudioAvailable(int n, boolean bl, int n2) {

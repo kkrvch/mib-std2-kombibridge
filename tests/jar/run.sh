@@ -21,7 +21,8 @@ for t in de.vw.mib.bap.mqbab2.navsd.functions.NavMappingTest \
          de.vw.mib.bap.mqbab2.navsd.functions.MediaViewRoutingTest \
          de.aatokombi.ModStateTest \
          de.adi961.miblogger.MIBLoggerTest \
-         de.vw.mib.asl.internal.androidauto.target.MediaReaderTest; do
+         de.vw.mib.asl.internal.androidauto.target.MediaReaderTest \
+         de.aatokombi.MutePauseTest; do
   echo "== $t"
   "${JAVA:-java}" -Xverify:all -cp "jar/build/test:$CP" "$t" || rc=1
 done
