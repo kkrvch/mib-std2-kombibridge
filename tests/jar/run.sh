@@ -17,6 +17,7 @@ find tests/jar -name '*.java' > jar/build/test-sources.txt
 rc=0
 for t in de.vw.mib.bap.mqbab2.navsd.functions.NavMappingTest \
          de.aatokombi.MediaViewModeTest \
+         de.aatokombi.DmGuardTest \
          de.vw.mib.bap.mqbab2.navsd.functions.MediaViewRoutingTest \
          de.aatokombi.ModStateTest \
          de.adi961.miblogger.MIBLoggerTest \

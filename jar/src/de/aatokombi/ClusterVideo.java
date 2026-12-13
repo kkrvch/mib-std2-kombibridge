@@ -249,6 +249,7 @@ public final class ClusterVideo {
      */
     public static void poll() {
         if (Config.ClusterMap.ENABLED) ClusterInsets.install();
+        if (Config.ClusterMap.ENABLED) DmGuard.poll();
         if (WheelKeys.takeCycleRequest()) {
             if (session) {
                 nextMode();

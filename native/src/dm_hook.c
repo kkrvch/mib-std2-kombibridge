@@ -60,6 +60,12 @@
 #define BUSY_FILE           VAR_DIR "/dm-busy"
 #define STRIKES_FILE        VAR_DIR "/dm-strikes"
 #define KILL_NAME           "aatokombi-video-disable"
+/* The guard's state for the probe, the jar and the Green Engineering Menu (RAM, rewritten on change):
+ * "dm_hook=<on|off-file|off-sd|off-crashes> dm_strikes=<n>". off-crashes: switched off during this
+ * start by the crash guard; off-file: video-off exists (written by the guard at an earlier start, or
+ * by hand); off-sd: an SD card carries KILL_NAME. Removing video-off (the menu's reset) turns the
+ * hook on again within SWITCH_CHECK_MS, without a restart. */
+#define STATE_FILE          "/dev/shmem/aatokombi-dm-guard"
 
 struct element { uint32_t w0; uint8_t *data; uint32_t size; uint32_t rest[5]; };
 
@@ -87,7 +93,7 @@ static int dup_pending, dup_now, frame_idr;
 static uint32_t frame_size;
 static unsigned idr_wait_ms;
 static int disabled_for_good;
-static unsigned switch_checked, switch_off;
+static unsigned switch_checked, switch_off, switch_by_sd, guard_strikes;
 static unsigned ring_wait_max, ring_report_ms;
 
 /* ---------- small helpers ---------- */
@@ -154,22 +160,49 @@ static void write_u(const char *path, unsigned v)
 }
 
 /* ---------- kill switch and crash guard ---------- */
+static void guard_state(void)
+{
+    static char last[64];
+    char t[64], *o = t;
+    unsigned i, same = 1;
+    int fd;
+    const char *st = disabled_for_good ? "off-crashes" : !switch_off ? "on" : switch_by_sd ? "off-sd" : "off-file";
+    o = put(o, "dm_hook="); o = put(o, st);
+    o = put(o, " dm_strikes="); o = put_u(o, guard_strikes);
+    *o++ = '\n'; *o = 0;
+    for (i = 0; i < sizeof(last) && (t[i] || last[i]); i++) if (t[i] != last[i]) { same = 0; break; }
+    if (same) return;
+    for (i = 0; i < sizeof(last); i++) { last[i] = t[i]; if (!t[i]) break; }
+    fd = open(STATE_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd >= 0) { write(fd, t, (size_t)(o - t)); close(fd); }
+}
 static int switched_off(void)
 {
     unsigned now = now_ms();
-    if (disabled_for_good) return 1;
     if (!switch_checked || now - switch_checked >= SWITCH_CHECK_MS) {
-        char p[48]; int i, off = exists(OFF_FILE);
-        for (i = 0; !off && i < 10; i++) {
+        char p[48]; int i, file = exists(OFF_FILE), sd = 0, off;
+        for (i = 0; !file && !sd && i < 10; i++) {
             char *o = put(p, "/media/mp00"); *o++ = (char)('0' + i); *o++ = '/';
             o = put(o, KILL_NAME); *o = 0;
-            off = exists(p);
+            sd = exists(p);
         }
-        if (off != (int)switch_off) LOG(off ? "switched off (kill switch)" : "switched on");
+        if (disabled_for_good && !file) {            /* video-off removed (the menu's reset) */
+            disabled_for_good = 0;
+            switch_off = 1;                          /* so the change to "on" below is logged */
+            LOG("video-off removed: the crash guard lets the hook run again");
+        }
+        off = file || sd;
+        if (!disabled_for_good && off != (int)switch_off) {
+            LOG(!off ? "switched on" : sd ? "switched off (kill switch: " KILL_NAME " on an SD card)"
+                                          : "switched off (kill switch: " OFF_FILE ")");
+            guard_strikes = read_u(STRIKES_FILE);    /* the menu's reset empties it as well */
+        }
         switch_off = (unsigned)off;
+        switch_by_sd = (unsigned)sd;
         switch_checked = now ? now : 1;
+        guard_state();
     }
-    return (int)switch_off;
+    return disabled_for_good || (int)switch_off;
 }
 
 /*
@@ -188,17 +221,20 @@ static int switched_off(void)
 static unsigned guard_users;
 static void guard_init(void)
 {
+    guard_strikes = read_u(STRIKES_FILE);
     if (exists(BUSY_FILE)) {
-        unsigned s = read_u(STRIKES_FILE) + 1;
+        unsigned s = guard_strikes + 1;
         write_u(STRIKES_FILE, s);
+        guard_strikes = s;
         LOGV("the previous video session did not end normally (crash or power cut), strike", s);
         if (s >= 2) {
             write_u(OFF_FILE, 1);
             disabled_for_good = 1;
-            LOG("off for good after repeated crashes; reinstall to enable");
+            LOG("off after repeated crashes; on again: AAtoKombi -> Tools in the Green Engineering Menu, or reinstall");
         }
         unlink(BUSY_FILE);
     }
+    (void)switched_off();                            /* the first check, and STATE_FILE */
 }
 static void guard_busy(unsigned who, int on)
 {
@@ -208,7 +244,7 @@ static void guard_busy(unsigned who, int on)
     if (!before) write_u(BUSY_FILE, 1);
     else if (!after) {
         unlink(BUSY_FILE);
-        if (read_u(STRIKES_FILE)) write_u(STRIKES_FILE, 0);
+        if (guard_strikes || read_u(STRIKES_FILE)) { write_u(STRIKES_FILE, 0); guard_strikes = 0; guard_state(); }
     }
 }
 

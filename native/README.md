@@ -161,9 +161,13 @@ waze      150 260 470 470                   # no template: for all four
 - Crash guard, both modes: `/tsd/var/aatokombi/dm-busy` exists while the phone's video is on the
   cluster (written once per video session, removed when it ends normally). Found at start = the
   session before ended in a crash or power cut: the log says `the previous video session did not
-  end normally, strike N`. Two in a row write `video-off` (reinstall, or remove `video-off` and
-  `dm-strikes`, to clear). If that line appears after an ordinary ignition-off, tell the author:
-  the guard would then switch the hook off after two trips.
+  end normally, strike N`. Two in a row write `video-off`. To clear: Green Engineering Menu ->
+  AAtoKombi -> Tools -> "Re-enable the cluster video hook" (removes `video-off`, `dm-strikes` and
+  `dm-busy`; the hook runs again within 2 s, no restart), or reinstall. If that line appears after
+  an ordinary ignition-off, tell the author: the guard would then switch the hook off after two trips.
+- The guard's state: `/dev/shmem/aatokombi-dm-guard`, `dm_hook=<on|off-file|off-sd|off-crashes>
+  dm_strikes=<n>` (rewritten on change). The same two values are in libgal's `aa_cluster_probe`,
+  the jar logs every change, and the menu shows it (AAtoKombi main screen and Tools).
 - Shared memory with the libgal: since version 4 a 4 MB byte ring with an index of the last 512
   frames (`shim/src/cluster_video_shm.h`, host test `tests/ring`). Version 3 had 24 fixed slots of
   250 000 bytes, too small for the decode mode's key frames. libgal and libkb_dm.so of different

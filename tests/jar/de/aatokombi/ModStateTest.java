@@ -171,7 +171,7 @@ public final class ModStateTest {
             count++;
             if (t.length != 6 || !"int".equals(t[1]) || !"hmi".equals(t[2])) { buttons = false; System.out.println("    button: " + esd.substring(s, e)); }
         }
-        ok("buttons (" + count + ") write an int value", buttons && count == 4);
+        ok("buttons (" + count + ") write an int value", buttons && count == 5);
         Settings.writeString(9001, "x");   // not a number: logged, nothing written
     }
 

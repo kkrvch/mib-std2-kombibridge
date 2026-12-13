@@ -65,8 +65,9 @@ public final class Settings {
     static final int ACTION_COPY_LOGS = 9071;
     static final int ACTION_RESET = 9072;
     static final int ACTION_TABLE = 9073;
+    static final int ACTION_DM_GUARD = 9074;
     static final int STATUS_FIRST = 9101;
-    static final int STATUS_LAST = 9107;
+    static final int STATUS_LAST = 9108;
 
     private static int[] values;
     private static int[] defaults;
@@ -225,6 +226,7 @@ public final class Settings {
                 if (k == ACTION_RECONNECT) reconnect();
                 else if (k == ACTION_COPY_LOGS) lastAction = LogCopy.copy();
                 else if (k == ACTION_RESET) reset();
+                else if (k == ACTION_DM_GUARD) lastAction = DmGuard.reset();
                 else lastAction = ClusterInsets.restoreTable();
                 return;
             }
@@ -242,7 +244,8 @@ public final class Settings {
     }
 
     private static boolean isAction(int k) {
-        return k == ACTION_RECONNECT || k == ACTION_COPY_LOGS || k == ACTION_RESET || k == ACTION_TABLE;
+        return k == ACTION_RECONNECT || k == ACTION_COPY_LOGS || k == ACTION_RESET || k == ACTION_TABLE
+                || k == ACTION_DM_GUARD;
     }
 
     private static int lastActionKey;
@@ -297,6 +300,7 @@ public final class Settings {
                         + probe("main_dpi_stock") + ", DHU " + ("1".equals(probe("dhu")) ? "on" : "off");
                 case 9106: return lastAction;
                 case 9107: return read(FILE) == null ? "build defaults" : "changed";
+                case 9108: return DmGuard.text();
                 default: return "";
             }
         } catch (Throwable t) {

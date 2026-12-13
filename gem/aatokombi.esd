@@ -26,6 +26,11 @@ keyValue
     poll    1000
 
 keyValue
+    value   String hmi 0x01be00df 9108
+    label   "Cluster video hook:"
+    poll    1000
+
+keyValue
     value   String hmi 0x01be00df 9106
     label   "Last action:"
     poll    1000
@@ -328,6 +333,20 @@ button
 button
     value   int hmi 0x01be00df 9072 1
     label   "Reset all settings"
+
+keyValue
+    value   String sys 0x00000000 0
+    label   "Video hook off after 2 crashes in a row: turn it on again here"
+    poll    0
+
+keyValue
+    value   String hmi 0x01be00df 9108
+    label   "Cluster video hook:"
+    poll    1000
+
+button
+    value   int hmi 0x01be00df 9074 1
+    label   "Re-enable the cluster video hook"
 
 keyValue
     value   String hmi 0x01be00df 9107

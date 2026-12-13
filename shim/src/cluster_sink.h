@@ -536,6 +536,17 @@ static void cl_ch(char*& o,char c){ if(cl_room(o,1)) *o++=c; }
 // Writes the three probe files. Only one caller at a time (g_flushing); the text buffer is static
 // because this runs on the ticker, whose stack is small.
 static volatile u32 g_flushing;
+// libkb_dm.so's crash-guard state ("dm_hook=<on|off-file|off-sd|off-crashes> dm_strikes=<n>",
+// native/src/dm_hook.c), copied into the probe; "dm_hook=-" when libkb_dm has not written it.
+#define CLUSTER_DM_GUARD_FILE "/dev/shmem/aatokombi-dm-guard"
+static void cl_put_dm_guard(char*& o){
+  char t[64]; usize n=0;
+  void* f = (p_fopen && p_fread && p_fclose) ? p_fopen(CLUSTER_DM_GUARD_FILE,"r") : 0;
+  if(f){ n=p_fread(t,1,sizeof t-1,f); p_fclose(f); }
+  cl_ch(o,' ');
+  if(!n){ cl_put(o,"dm_hook=-"); return; }
+  for(usize i=0; i<n && t[i]>=' ' && t[i]<0x7f; i++) cl_ch(o,t[i]);
+}
 static void cluster_flush(){
   if(__sync_lock_test_and_set(&g_flushing,1u)) return;
   static char b[2048]; char* o=b;
@@ -574,7 +585,7 @@ static void cluster_flush(){
   cl_pv(o," resolution=",g_geo.res); cl_pv(o," decode_mode=",g_geo.decode); cl_pv(o," full_frame=",g_cl.fullFrame); cl_pv(o," turn_data=",g_cl.turnData);
   cl_pv(o," live_sent=",g_cl.liveSent); cl_pv(o," live_bad=",g_cl.liveBad); cl_pv(o," app_sent=",g_cl.appSent);
   cl_pv(o," live_t=",g_cl.live[0]); cl_pv(o," live_b=",g_cl.live[1]);
-  cl_pv(o," live_l=",g_cl.live[2]); cl_pv(o," live_r=",g_cl.live[3]); g_clEnd=b+sizeof b; cl_ch(o,'\n');
+  cl_pv(o," live_l=",g_cl.live[2]); cl_pv(o," live_r=",g_cl.live[3]); cl_put_dm_guard(o); g_clEnd=b+sizeof b; cl_ch(o,'\n');
   write_file(CL_PATH,b,(usize)(o-b));
   write_file(CL_CFG_PATH,(const char*)g_cl.cfg,g_cl.cfgLen);
   write_file(CL_PREFIX_PATH,(const char*)g_cl.prefix,g_cl.prefixCount*64u);
