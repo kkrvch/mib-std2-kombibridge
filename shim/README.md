@@ -19,7 +19,10 @@ NULL check, so a broken frame header with an absurd total killed the SAL (SIGSEG
 AoaTransportReader thread) and restarted the head unit. `inject.py` replaces the load of that total
 with a call to `frame_guard_trampoline` (`src/frame_guard.h`): a total above 8 MB is set to 0, and
 the stock bounds check right after it then takes the library's own error path (the message is
-dropped, no copy). Each guarded frame is written, RAM only, to `/dev/shmem/aa_frame_guard`
+dropped, no copy). A second patch replaces the `bl malloc` that follows with
+`frame_malloc_trampoline`: when malloc returns NULL for a normal total (seen on the unit while the
+SAL's own video could not be delivered), the frame's total is set to 0 as well, with the same
+result. Each guarded frame is written, RAM only, to `/dev/shmem/aa_frame_guard`
 (count, the frame's header and first payload bytes, the first fragments before it). The site is
 matched against the known code; a libgal whose `framesToMessage` differs is patched without the
 guard, with a warning.

@@ -17,6 +17,7 @@ TRAMPOLINE_SYM2='shutdown_trampoline'
 TRAMPOLINE_VIDEO_DATA='video_data_trampoline'
 TRAMPOLINE_VIDEO_CONFIG='video_config_trampoline'
 TRAMPOLINE_FRAME_GUARD='frame_guard_trampoline'
+TRAMPOLINE_FRAME_MALLOC='frame_malloc_trampoline'
 
 # libgal builds this shim has actually RUN on in a car (sha256 of the STOCK file -> where it comes
 # from). Any other build is patched from what its own code says (function addresses here, object
@@ -42,6 +43,7 @@ KNOWN_LIBGAL={
 #  10 R_ROUTE_FN     MessageRouter::routeMessage           (.dynsym; the wrapper calls it directly)
 #  11 R_QOUT_GOT     MessageRouter::queueOutgoing GOT slot (R_ARM_JUMP_SLOT; navshim repoints it)
 #  12 R_QOUT_FN      MessageRouter::queueOutgoing          (.dynsym; the wrapper calls it directly)
+#  13 R_MALLOC       malloc PLT stub                       (the call the frame guard displaces; 0 if none)
 SYM_REGISTER='_ZN11GalReceiver15registerServiceEP20ProtocolEndpointBase'
 SYM_NAV_VTABLE='_ZTV24NavigationStatusEndpoint'
 SYM_ONCHOPEN='_ZN20ProtocolEndpointBase15onChannelOpenedEh'  # the call displaced from init's tail
@@ -69,6 +71,8 @@ FG_LDRB_FLAGS=0xE5D32001  # ldrb r2, [r3, #1]
 FG_LDR_CHECK=0xE5929004   # ldr sb, [r2, #4]
 FG_LDRH_LEN=0xE1D220B2    # ldrh r2, [r2, #2]
 FG_LDR_DATA=0xE5931008    # ldr r1, [r3, #8]
+FG_LDR_FRAME=0xE51B2048   # ldr r2, [fp, #-0x48]: the Frame, 7 instructions after the malloc call
+FG_FRAME_AFTER_MALLOC=0x1c
 
 def find_frame_guard_site(e,raw):
     """The `ldr r4,[r3,#4]` that feeds malloc in ChannelManager::framesToMessage, as (foff,vaddr),
@@ -99,6 +103,19 @@ def find_frame_guard_site(e,raw):
                       (FG_LDR_DATA,'payload load')):
         if word not in after: return None,what+' missing'
     return v2f(site),site
+
+def find_malloc_guard_site(e,raw):
+    """The `bl malloc` of the first fragment in framesToMessage, as (foff,vaddr), when the Frame is
+    reloaded from [fp, #-0x48] right after it (what frame_malloc_hook relies on); (None,reason) else."""
+    syms=dynsym_map(e); v2f=vaddr_to_foff(e); js=jump_slot_map(e)
+    if SYM_FRAMES_TO_MSG not in syms or 'malloc' not in js: return None,'no framesToMessage / malloc'
+    stub=plt_stub_for_got(e,raw,v2f,js['malloc'])
+    if stub is None: return None,'no malloc PLT stub'
+    first=find_bl_to(e,raw,v2f,syms,SYM_FRAMES_TO_MSG,stub,last=False)
+    last=find_bl_to(e,raw,v2f,syms,SYM_FRAMES_TO_MSG,stub,last=True)
+    if first[0] is None or first!=last: return None,'expected exactly one malloc call'
+    if g32(raw,v2f(first[1]+FG_FRAME_AFTER_MALLOC))!=FG_LDR_FRAME: return None,'Frame not reloaded from [fp, #-0x48]'
+    return first
 
 def g16(b,o): return struct.unpack_from('<H',b,o)[0]
 def g32(b,o): return struct.unpack_from('<I',b,o)[0]
@@ -207,6 +224,7 @@ def resolve_galrefs(e,raw,n_slots):
     for nm in (SYM_MR_ROUTE, SYM_MR_QOUT):
         if nm not in js: sys.exit("ERROR: no JUMP_SLOT relocation for %s in libgal"%nm)
         resolved += [js[nm], sym(nm)]
+    resolved.append((plt_stub_for_got(e,raw,v2f,js['malloc']) or 0) if 'malloc' in js else 0)
     if len(resolved)!=n_slots:
         sys.exit("ERROR: g_ref slot count mismatch: navshim has %d, inject.py resolves %d"
                  %(n_slots,len(resolved)))
@@ -335,6 +353,11 @@ def verify_patched_output(path, expected):
         foff,pc,target=fg
         if bl_target(g32(raw,foff),pc) != target:
             raise ValueError("frame guard BL does not resolve to frame_guard_trampoline 0x%x"%target)
+    fm=expected.get('frame_malloc')
+    if fm:
+        foff,pc,target=fm
+        if bl_target(g32(raw,foff),pc) != target:
+            raise ValueError("frame malloc BL does not resolve to frame_malloc_trampoline 0x%x"%target)
     for foff,val in expected.get('layout',[]):
         if g32(raw,foff) != val:
             raise ValueError("object layout word at file offset 0x%x was not written"%foff)
@@ -369,7 +392,7 @@ def blob_image_and_relocs(blob_path):
     ds=e.get_section_by_name('.dynsym')
     ent={sy.name:sy['st_value'] for sy in ds.iter_symbols()
          if sy.name in (TRAMPOLINE_SYM,TRAMPOLINE_SYM2,TRAMPOLINE_VIDEO_DATA,TRAMPOLINE_VIDEO_CONFIG,
-                        CLUSTER_SDR_HOOK,TRAMPOLINE_FRAME_GUARD)}
+                        CLUSTER_SDR_HOOK,TRAMPOLINE_FRAME_GUARD,TRAMPOLINE_FRAME_MALLOC)}
     return img,hi,relocs,galrefs,gallayout,ent
 
 def main():
@@ -460,7 +483,7 @@ def main():
     resolved,(init_foff,init_va),(sd_foff,sd_va)=resolve_galrefs(e,raw,len(galrefs))
     names=['R_REGISTER','R_NAV_VTABLE','R_GOT_MEMSET','R_ONCHOPEN','R_MEDIA_VTABLE','R_MR_SHUTDOWN',
            'R_VIDEO_DATA','R_VIDEO_CONFIG','R_QUEUE_OUT',
-           'R_ROUTE_GOT','R_ROUTE_FN','R_QOUT_GOT','R_QOUT_FN']
+           'R_ROUTE_GOT','R_ROUTE_FN','R_QOUT_GOT','R_QOUT_FN','R_MALLOC']
     print("resolved galrefs from libgal:")
     for nm,val in zip(names,resolved): print("    %-12s = 0x%x"%(nm,val))
     for off,val in zip(galrefs,resolved):     # write resolved VAs into the blob's .galrefs slots
@@ -527,6 +550,14 @@ def main():
         else:
             fg_site=(fg_foff,fg_va)
             print("frame guard: framesToMessage total load @0x%x"%fg_va)
+    fm_site=None
+    if fg_site and TRAMPOLINE_FRAME_MALLOC in ent:
+        fm_foff,fm_va=find_malloc_guard_site(e,raw)
+        if fm_foff is None:
+            print("WARNING: frame malloc guard not installed: %s"%fm_va)
+        else:
+            fm_site=(fm_foff,fm_va)
+            print("frame malloc guard: framesToMessage malloc call @0x%x"%fm_va)
 
     # --- placement: new RWX segment at end of file ---
     new_vaddr=align(top,0x1000)
@@ -587,6 +618,12 @@ def main():
         fg_bl=make_bl(fg_site[1],fg_tramp)
         print("frame guard BL patch @0x%x: 0x%08x -> 0x%08x (trampoline @0x%x)"%(
             fg_site[0],g32(raw,fg_site[0]),fg_bl,fg_tramp))
+    fm_bl=None
+    if fm_site:
+        fm_tramp=new_vaddr+ent[TRAMPOLINE_FRAME_MALLOC]
+        fm_bl=make_bl(fm_site[1],fm_tramp)
+        print("frame malloc guard BL patch @0x%x: 0x%08x -> 0x%08x (trampoline @0x%x)"%(
+            fm_site[0],g32(raw,fm_site[0]),fm_bl,fm_tramp))
     print("new segment: vaddr=0x%x foff=0x%x filesz=0x%x ; rel.dyn@vaddr0x%x (%d entries)"%(
         new_vaddr,new_foff,seg_filesz,rel_vaddr,n_old+n_new))
 
@@ -605,6 +642,8 @@ def main():
         s32(raw,sdr_site[0],sdr_bl)
     if fg_bl is not None:
         s32(raw,fg_site[0],fg_bl)
+    if fm_bl is not None:
+        s32(raw,fm_site[0],fm_bl)
     # 2) add one more phdr right after the table. What lies there is checked, not assumed: the
     #    entry may only cover zero padding or note sections (on the known builds it takes the place
     #    of .note.gnu.build-id, which nothing on the unit reads) and must end before the first other
@@ -655,6 +694,7 @@ def main():
         'layout':[(new_foff+off,lay[nm]) for off,nm in zip(gallayout,layout.LAYOUT_NAMES)],
         'cluster_sdr': ((sdr_site[0],sdr_site[1],new_vaddr+ent[CLUSTER_SDR_HOOK]) if sdr_site else None),
         'frame_guard': ((fg_site[0],fg_site[1],new_vaddr+ent[TRAMPOLINE_FRAME_GUARD]) if fg_site else None),
+        'frame_malloc': ((fm_site[0],fm_site[1],new_vaddr+ent[TRAMPOLINE_FRAME_MALLOC]) if fm_site else None),
     })
 
 if __name__=='__main__': main()

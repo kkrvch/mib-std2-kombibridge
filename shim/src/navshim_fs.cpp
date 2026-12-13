@@ -21,7 +21,7 @@ typedef unsigned long  usize;
 // At runtime g_ref[i] = libbase + value. All target functions are ARM (bit0 = 0).
 enum { R_REGISTER=0, R_NAV_VTABLE=1, R_GOT_MEMSET=2, R_ONCHOPEN=3, R_MEDIA_VTABLE=4,
        R_MR_SHUTDOWN=5, R_VIDEO_DATA=6, R_VIDEO_CONFIG=7, R_QUEUE_OUT=8,
-       R_ROUTE_GOT=9, R_ROUTE_FN=10, R_QOUT_GOT=11, R_QOUT_FN=12, N_REFS };
+       R_ROUTE_GOT=9, R_ROUTE_FN=10, R_QOUT_GOT=11, R_QOUT_FN=12, R_MALLOC=13, N_REFS };
 // These slots are PLACEHOLDERS (0). The injector (inject.py) resolves the per-firmware absolute
 // VAs from the TARGET libgal's own .dynsym / relocations / .plt and writes them into these slots
 // before relativizing them. So the shim is no longer locked to one libgal build — see shim/README.md.
@@ -38,8 +38,9 @@ enum { R_REGISTER=0, R_NAV_VTABLE=1, R_GOT_MEMSET=2, R_ONCHOPEN=3, R_MEDIA_VTABL
 //   R_QUEUE_OUT    = MessageRouter::queueOutgoing             (.dynsym symbol; cluster-sink sends)
 //   R_ROUTE_GOT/FN = MessageRouter::routeMessage   GOT slot (R_ARM_JUMP_SLOT) / function (.dynsym)
 //   R_QOUT_GOT/FN  = MessageRouter::queueOutgoing  GOT slot (R_ARM_JUMP_SLOT) / function (.dynsym)
+//   R_MALLOC       = malloc PLT stub (the call frame_malloc_trampoline displaces; used only then)
 extern "C" __attribute__((section(".galrefs"), used))
-volatile u32 g_ref[N_REFS] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+volatile u32 g_ref[N_REFS] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 static inline u32 ref(int i){ return g_ref[i]; }            // = libbase + VA
 
 // ===== .gallayout: the object layouts of THIS libgal ==========================================
@@ -269,6 +270,29 @@ extern "C" __attribute__((used)) u32 frame_guard_hook(u8* frame){
   u32 total=fg_check(&g_fg,frame,data,mono_ms(),&w);
   if(w){ char b[1024]; u32 n=fg_format(&g_fg,b,sizeof b); write_file(FG_PATH,b,n); }
   return total;
+}
+// The second guard: malloc itself returned NULL (seen on the unit for a normal total, while the
+// SAL's video could not be delivered). inject.py replaces that `bl malloc` with
+// `bl frame_malloc_trampoline`; the Frame is at [fp, #-FG_FP_FRAME] of framesToMessage (inject.py
+// checks the reload of it right after the call). Its total is set to 0, so the bounds check that
+// follows takes the stock error path instead of copying to address 0.
+#define FG_FP_FRAME 0x48
+typedef void* (*malloc_t)(usize);
+extern "C" __attribute__((used)) void* frame_malloc_hook(usize n, const u8* fp){
+  void* p=((malloc_t)ref(R_MALLOC))(n);
+  if(p) return p;
+  u8* frame = fp ? *(u8* const*)(fp-FG_FP_FRAME) : 0;
+  int w=0;
+  fg_malloc_failed(&g_fg,frame,(unsigned)n,mono_ms(),&w);
+  if(w){ char b[1024]; u32 m=fg_format(&g_fg,b,sizeof b); write_file(FG_PATH,b,m); }
+  return 0;
+}
+__attribute__((naked,used)) extern "C" void frame_malloc_trampoline(){
+  __asm__ volatile(
+    "push {r4, lr}\n"                             // the stack stays 8-byte aligned
+    "mov  r1, fp\n"                               // framesToMessage's frame pointer
+    "bl   frame_malloc_hook\n"                    // r0 = the size, as for malloc
+    "pop  {r4, pc}\n");
 }
 __attribute__((naked,used)) extern "C" void frame_guard_trampoline(){
   __asm__ volatile(

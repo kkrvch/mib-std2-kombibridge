@@ -40,6 +40,7 @@ struct fg_state {
   struct fg_head ring[FG_RING];       // first fragments before the guarded one (oldest overwritten)
   unsigned ring_n;                    // total written into ring
   unsigned written_ms;                // last file write (0 = never)
+  unsigned malloc_fails, malloc_size, malloc_ms;   // malloc returned NULL (frame_malloc_hook)
 };
 
 static unsigned fg_u16(const unsigned char* p){ return (unsigned)p[0] | ((unsigned)p[1] << 8); }
@@ -77,6 +78,15 @@ static unsigned fg_check(struct fg_state* s, unsigned char* frame, const unsigne
   return 0;
 }
 
+// malloc returned NULL for the first fragment's total (size): the frame's total becomes 0 (the stock
+// bounds check then drops the message), the event is counted. frame may be NULL.
+static void fg_malloc_failed(struct fg_state* s, unsigned char* frame, unsigned size, unsigned now, int* write){
+  s->malloc_fails++; s->malloc_size = size; s->malloc_ms = now;
+  if (frame) frame[4] = frame[5] = frame[6] = frame[7] = 0;
+  *write = (s->malloc_fails <= 8u || !s->written_ms || !now || now - s->written_ms >= FG_WRITE_MS) ? 1 : 0;
+  if (*write) s->written_ms = now ? now : 1u;
+}
+
 // The text of /dev/shmem/aa_frame_guard; returns its length (always < cap, NUL-terminated).
 static char* fg_dec(char* o, char* end, unsigned v){
   char t[12]; int n = 0;
@@ -96,6 +106,9 @@ static unsigned fg_format(const struct fg_state* s, char* out, unsigned cap){
   o = fg_str(o, end, "count=");  o = fg_dec(o, end, s->count);
   o = fg_str(o, end, " firsts="); o = fg_dec(o, end, s->firsts);
   o = fg_str(o, end, " limit=");  o = fg_dec(o, end, FG_TOTAL_MAX);
+  o = fg_str(o, end, " malloc_fails="); o = fg_dec(o, end, s->malloc_fails);
+  o = fg_str(o, end, " malloc_size=");  o = fg_dec(o, end, s->malloc_size);
+  o = fg_str(o, end, " malloc_ms=");    o = fg_dec(o, end, s->malloc_ms);
   o = fg_str(o, end, "\nlast ms="); o = fg_dec(o, end, s->bad_ms);
   o = fg_str(o, end, " total=");  o = fg_dec(o, end, s->bad_total);
   o = fg_str(o, end, " len=");    o = fg_dec(o, end, s->bad_len);

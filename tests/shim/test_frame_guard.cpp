@@ -56,12 +56,21 @@ int main(){
   // report
   char out[2048]; unsigned n = fg_format(&s, out, sizeof out);
   CHECK("report length", n == std::strlen(out) && n > 0);
-  CHECK("report count", std::strncmp(out, "count=10 firsts=21 limit=8388608\n", 33) == 0);
+  CHECK("report count", std::strncmp(out, "count=10 firsts=21 limit=8388608 malloc_fails=0 malloc_size=0 malloc_ms=0\n", 74) == 0);
   CHECK("report last", std::strstr(out, "last ms=5210 total=2147483648 len=1 head=0501010000000080") != 0);
   CHECK("newest ring entry first", std::strstr(out, "before ms=2000 head=03010a0000008000") != 0 &&
         std::strstr(out, "before ms=2000") < std::strstr(out, "before ms=1009"));
   unsigned lines = 0; for (unsigned i = 0; i < n; i++) lines += out[i] == '\n';
   CHECK("2 + 8 lines", lines == 2 + FG_RING);
+  // malloc returned NULL: the total goes to 0, the event is counted and written
+  mk(f, 3, 1, 16120, 300000);
+  fg_malloc_failed(&s, f, 300000, 6000, &w);
+  CHECK("malloc fail zeroes the total", fg_u32(f + 4) == 0 && s.malloc_fails == 1 && s.malloc_size == 300000 && w == 1);
+  fg_malloc_failed(&s, 0, 77, 6001, &w);
+  CHECK("malloc fail without a frame", s.malloc_fails == 2 && s.malloc_size == 77);
+  n = fg_format(&s, out, sizeof out);
+  CHECK("report malloc", std::strstr(out, " malloc_fails=2 malloc_size=77 malloc_ms=6001\n") != 0);
+
   char small[40]; unsigned m = fg_format(&s, small, sizeof small);
   CHECK("bounded", m == sizeof small - 1 && small[m] == 0);
   CHECK("zero cap", fg_format(&s, small, 0) == 0);

@@ -125,6 +125,7 @@ def main():
         good=os.path.join(tmp,'good.so'); rc,out=inject(path,good)
         check("inject.py patches the real libgal",rc==0 and 'VERIFIED' in out and os.path.isfile(good),out[-300:])
         check("inject.py installs the frame guard",'frame guard BL patch' in out and 'not installed' not in out,out[-300:])
+        check("inject.py installs the frame malloc guard",'frame malloc guard BL patch' in out,out[-300:])
         again=os.path.join(tmp,'again.so'); rc,out=inject(good,again)
         check("inject.py refuses an already patched libgal",rc!=0 and 'already patched' in out and not os.path.exists(again),out[-200:])
         off,w,_=word_at(layout.SYM_GR_REGISTER,lambda w: True)
