@@ -95,6 +95,7 @@ ExboxServiceListener {
     // patched GAL MediaPlaybackStatusEndpoint. setStationInfoForMirrorLink() shows them in place of
     // the static "Android Auto" label while AA is connected and no nav guidance is active.
     public static volatile String mediaTitle = null;
+    private static String lastTrackLog = null;   // the last track-in-media debug line
     public static volatile String mediaArtist = null;
     public static volatile String mediaAlbum = null;
     // AAtoKombi now-playing progress (Config.Media.SHOW_PROGRESS). ShmemMediaReader sets these from
@@ -467,7 +468,13 @@ ExboxServiceListener {
                     currentStationInfo_Status.quaternaryInformation.setContent(clampLine(bar));
                     currentStationInfo_Status.qi_Type = 0;
                 }
-                if (Config.Advanced.LOG_LEVEL <= MIBLogger.DEBUG) MIBLogger.getInstance().debug("CurrentStationInfo: track-in-media t='" + mediaTitle + "' a='" + mediaArtist + "' al='" + mediaAlbum + "' bar='" + bar + "'");
+                if (Config.Advanced.LOG_LEVEL <= MIBLogger.DEBUG) {
+                    String line = "CurrentStationInfo: track-in-media t='" + mediaTitle + "' a='" + mediaArtist + "' al='" + mediaAlbum + "' bar='" + bar + "'";
+                    if (!line.equals(lastTrackLog)) {          // once per change, not on every status
+                        lastTrackLog = line;
+                        MIBLogger.getInstance().debug(line);
+                    }
+                }
             }
         } catch (Throwable t) {
             // Never let our injection blank the cluster — revert to the plain "Android Auto" label.

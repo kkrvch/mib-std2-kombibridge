@@ -52,6 +52,7 @@ public class ShmemMediaReader implements Runnable {
     private Timer timer;
     private long lastSeq = -1L;
     private long lastSeqChangeMs = 0L;
+    private String lastLogged = null;            // the last aa_media debug line, without the position
     private long lastSession = -1L;   // AA session epoch from the shim; change => phone reconnected
     // AID cover art: the shim's coverSeq starts at 0; -2 forces a first applyCoverArt on the
     // first metadata event. The target is used only for the (AID-only) cover push — the
@@ -151,14 +152,21 @@ public class ShmemMediaReader implements Runnable {
         int posSec = parseIntSafe(f.length > 3 ? f[3] : null);
         int durSec = parseIntSafe(f.length > 4 ? f[4] : null);
 
-        // Verbosity driven solely by Config.Advanced.LOG_LEVEL; compile-time gate so this per-poll string is
-        // not built unless compiled at DEBUG/TRACE.
+        // Debug log only when something other than the position changed (the heartbeat moves the
+        // position every second).
         if (Config.Advanced.LOG_LEVEL <= MIBLogger.DEBUG) {
-            MIBLogger.getInstance().debug("aa_media seq=" + seq + " conn=" + connected + " sess=" + session
-                    + " song=" + song + " artist=" + artist + " album=" + album
-                    + " pos=" + posSec + " dur=" + durSec
+            String key = connected + " " + session + " song=" + song + " artist=" + artist + " album=" + album
+                    + " dur=" + durSec
                     + " state=" + (f.length > 9 ? f[9] : "-") + " shuffle=" + (f.length > 10 ? f[10] : "-")
-                    + " repeat=" + (f.length > 11 ? f[11] : "-") + " repeatOne=" + (f.length > 12 ? f[12] : "-"));
+                    + " repeat=" + (f.length > 11 ? f[11] : "-") + " repeatOne=" + (f.length > 12 ? f[12] : "-");
+            if (!key.equals(lastLogged)) {
+                lastLogged = key;
+                MIBLogger.getInstance().debug("aa_media seq=" + seq + " conn=" + connected + " sess=" + session
+                        + " song=" + song + " artist=" + artist + " album=" + album
+                        + " pos=" + posSec + " dur=" + durSec
+                        + " state=" + (f.length > 9 ? f[9] : "-") + " shuffle=" + (f.length > 10 ? f[10] : "-")
+                        + " repeat=" + (f.length > 11 ? f[11] : "-") + " repeatOne=" + (f.length > 12 ? f[12] : "-"));
+            }
         }
 
         CurrentStationInfo.mediaTitle = song;
