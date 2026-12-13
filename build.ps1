@@ -318,6 +318,8 @@ try {
     Write-Host "==> [4/4] collect -> $out"
     Copy-Output 'jar/build/AAtoKombi.jar' 'AAtoKombi.jar'
     Copy-Output 'gem/aatokombi.esd' 'aatokombi.esd'
+    # Copy-Item keeps the source's date: the menu in dist/ gets this build's
+    (Get-Item -LiteralPath (Join-Path $out 'aatokombi.esd')).LastWriteTime = Get-Date
     if ($jarOnly) {
         if (Test-Path -LiteralPath (Join-Path $out 'libext.google.gal.receiver.so')) {
             Write-Host "  (the libext.google.gal.receiver.so already in $out is from an EARLIER build, not this one)"

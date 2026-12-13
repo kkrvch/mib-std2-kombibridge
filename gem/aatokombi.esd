@@ -5,12 +5,14 @@
 # Main -> AAtoKombi. The values are answered by the HMI itself (namespace "hmi 0x01be00df",
 # the GEMExchange shadow in AAtoKombi.jar, keys 9001.. in de.aatokombi.Settings). A change
 # applies at once, unless the screen says otherwise, and is kept in /tsd/var/aatokombi/settings.
-# Built with AAtoKombi: dist/aatokombi.esd -> SD custom/greenmenu/.
+# Built with AAtoKombi: dist/aatokombi.esd -> SD custom/greenmenu/ (its file date = the build's).
 #
 # Labels of choices, lists and sliders stay short (about 34 characters: the value is drawn after
 # them); explanations are separate text lines (keyValue with an empty sys value), up to 66.
 # Actions are buttons with an int value ("value int hmi ns key 1"): GEM writes it as an int,
 # like a choice. Without "int" it writes the value as a string.
+# An item of two lines or more (an explanation and what it explains, or a few controls that
+# belong together) has an empty line (a text line with the label "") above and below it.
 #
 ###########################################################################################
 screen AAtoKombi Main
@@ -51,23 +53,33 @@ choice
 
 keyValue
     value   String sys 0x00000000 0
+    label   ""
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
     label   "Mode key: held; OK: pressed while the zoom window is shown"
     poll    0
 
 BIOSCtrl
     value   int hmi 0x01be00df 9002
     label   "Mode key"
-    entry   "None"              0
-    entry   "Volume roller"     1
-    entry   "Back"              2
-    entry   "Voice"             3
-    entry   "Next track"        4
-    entry   "Previous track"    5
-    entry   "Up"                6
-    entry   "Down"              7
-    entry   "Menu right"        8
-    entry   "Menu left"         9
-    entry   "OK"                10
+    entry   "None"            0
+    entry   "Volume roller"   1
+    entry   "Back"            2
+    entry   "Voice"           3
+    entry   "Next track"      4
+    entry   "Previous track"  5
+    entry   "Up"              6
+    entry   "Down"            7
+    entry   "Menu right"      8
+    entry   "Menu left"       9
+    entry   "OK"              10
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
     poll    0
 
 choice
@@ -78,6 +90,11 @@ choice
 choice
     value   hmi 0x01be00df 9004
     label   "AA map only during guidance"
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
     poll    0
 
 keyValue
@@ -102,18 +119,23 @@ keyValue
 BIOSCtrl
     value   int hmi 0x01be00df 9012
     label   "Insets template"
-    entry   "Hide"      0
-    entry   "Narrow"    1
-    entry   "Medium"    2
-    entry   "Wide"      3
+    entry   "Hide"    0
+    entry   "Narrow"  1
+    entry   "Medium"  2
+    entry   "Wide"    3
     poll    1000
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
+    poll    0
 
 BIOSCtrl
     value   int hmi 0x01be00df 9011
     label   "Template key"
-    entry   "None"      0
-    entry   "Zoom"      1
-    entry   "OK"        2
+    entry   "None"  0
+    entry   "Zoom"  1
+    entry   "OK"    2
     poll    0
 
 keyValue
@@ -151,6 +173,11 @@ choice
 
 keyValue
     value   String sys 0x00000000 0
+    label   ""
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
     label   "Manoeuvre from this distance or time, whichever comes first:"
     poll    0
 
@@ -171,13 +198,18 @@ BIOSCtrl
 BIOSCtrl
     value   int hmi 0x01be00df 9024
     label   "Manoeuvre from (s)"
-    entry   "10"    10
-    entry   "20"    20
-    entry   "30"    30
-    entry   "40"    40
-    entry   "60"    60
-    entry   "90"    90
-    entry   "120"   120
+    entry   "10"   10
+    entry   "20"   20
+    entry   "30"   30
+    entry   "40"   40
+    entry   "60"   60
+    entry   "90"   90
+    entry   "120"  120
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
     poll    0
 
 keyValue
@@ -200,13 +232,13 @@ BIOSCtrl
 BIOSCtrl
     value   int hmi 0x01be00df 9026
     label   "Prepare from (s)"
-    entry   "Off"   0
-    entry   "40"    40
-    entry   "60"    60
-    entry   "80"    80
-    entry   "100"   100
-    entry   "120"   120
-    entry   "180"   180
+    entry   "Off"  0
+    entry   "40"   40
+    entry   "60"   60
+    entry   "80"   80
+    entry   "100"  100
+    entry   "120"  120
+    entry   "180"  180
     poll    0
 
 ###########################################################################################
@@ -236,6 +268,11 @@ choice
 choice
     value   hmi 0x01be00df 9034
     label   "Junction schematic"
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
     poll    0
 
 keyValue
@@ -289,6 +326,11 @@ slider
 
 keyValue
     value   String sys 0x00000000 0
+    label   ""
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
     label   "Head unit DPI: 0 = the unit's own value"
     poll    0
 
@@ -296,6 +338,11 @@ slider
     value   hmi 0x01be00df 9052
     limits  absolute 0 400
     label   "Head unit DPI"
+    poll    0
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
     poll    0
 
 choice
@@ -335,6 +382,16 @@ button
     label   "Reset all settings"
 
 keyValue
+    value   String hmi 0x01be00df 9107
+    label   "Settings:"
+    poll    1000
+
+keyValue
+    value   String sys 0x00000000 0
+    label   ""
+    poll    0
+
+keyValue
     value   String sys 0x00000000 0
     label   "Video hook off after 2 crashes in a row: turn it on again here"
     poll    0
@@ -349,9 +406,9 @@ button
     label   "Re-enable the cluster video hook"
 
 keyValue
-    value   String hmi 0x01be00df 9107
-    label   "Settings:"
-    poll    1000
+    value   String sys 0x00000000 0
+    label   ""
+    poll    0
 
 keyValue
     value   String hmi 0x01be00df 9106

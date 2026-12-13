@@ -160,6 +160,7 @@ docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" \
 echo "==> [4/4] collect -> $OUT"
 cp -f jar/build/AAtoKombi.jar                   "$OUT/AAtoKombi.jar"
 cp -f gem/aatokombi.esd                         "$OUT/aatokombi.esd"   # the GEM screens (Settings)
+touch "$OUT/aatokombi.esd"                      # file date = this build (cp -p or a copy tool could keep the source's)
 if [ "$JAR_ONLY" = "1" ]; then
   if [ -f "$OUT/libext.google.gal.receiver.so" ]; then
     echo "  (the libext.google.gal.receiver.so already in $OUT is from an EARLIER build, not this one)"

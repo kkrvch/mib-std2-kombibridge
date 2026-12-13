@@ -285,6 +285,7 @@ Most of these can also be changed on the unit, without a rebuild: Green Engineer
 (navigation / media on-off after a restart; the densities and the Desktop Head Unit identity at the
 next connection: *Reconnect Android Auto* on the Connection screen) and is kept in
 `/tsd/var/aatokombi/settings`; *Reset all settings* goes back to the values of `Config.java`.
+`dist/aatokombi.esd` carries the build's date and time as its file date.
 
 Deeper build notes: [`docs/`](docs/) and [`shim/README.md`](shim/README.md).
 
