@@ -67,6 +67,10 @@
  * by hand); off-sd: an SD card carries KILL_NAME. Removing video-off (the menu's reset) turns the
  * hook on again within SWITCH_CHECK_MS, without a restart. */
 #define STATE_FILE          "/dev/shmem/aatokombi-dm-guard"
+/* Decode mode: failed decode runs in a row (mm-renderer's decoder broke, stopped taking data or
+ * hung). DEC_FAILS_MAX of them switch the hook off like the crash guard does, with video-off = 2. */
+#define DEC_FAILS_FILE      VAR_DIR "/dm-dec-fails"
+#define DEC_FAILS_MAX       3u
 
 struct element { uint32_t w0; uint8_t *data; uint32_t size; uint32_t rest[5]; };
 
@@ -93,8 +97,9 @@ static int phone, need_idr, wait_stock_idr, ring_stalled;
 static int dup_pending, dup_now, frame_idr;
 static uint32_t frame_size;
 static unsigned idr_wait_ms;
-static int disabled_for_good;
-static unsigned switch_checked, switch_off, switch_by_sd, guard_strikes;
+static int disabled_for_good;          /* during this start: 1 by the crash guard, 2 by decoder failures */
+static unsigned switch_checked, switch_off, switch_by_sd, guard_strikes, guard_dec_fails;
+static unsigned off_reason;             /* video-off's content when it switched the hook off: 1 crashes, 2 decoder */
 static unsigned ring_wait_max, ring_report_ms;
 
 /* ---------- small helpers ---------- */
@@ -183,9 +188,11 @@ static void guard_state(void)
     char t[64], *o = t;
     unsigned i, same = 1;
     int fd;
-    const char *st = disabled_for_good ? "off-crashes" : !switch_off ? "on" : switch_by_sd ? "off-sd" : "off-file";
+    const char *st = disabled_for_good == 1 ? "off-crashes" : disabled_for_good == 2 ? "off-decoder"
+                   : !switch_off ? "on" : switch_by_sd ? "off-sd" : off_reason == 2 ? "off-decoder" : "off-file";
     o = put(o, "dm_hook="); o = put(o, st);
     o = put(o, " dm_strikes="); o = put_u(o, guard_strikes);
+    o = put(o, " dm_dec_fails="); o = put_u(o, guard_dec_fails);
     *o++ = '\n'; *o = 0;
     for (i = 0; i < sizeof(last) && (t[i] || last[i]); i++) if (t[i] != last[i]) { same = 0; break; }
     if (same) return;
@@ -207,12 +214,15 @@ static int switched_off(void)
             disabled_for_good = 0;
             switch_off = 1;                          /* so the change to "on" below is logged */
             LOG("video-off removed: the crash guard lets the hook run again");
+            guard_dec_fails = read_u(DEC_FAILS_FILE);  /* the menu's reset empties it as well */
         }
         off = file || sd;
         if (!disabled_for_good && off != (int)switch_off) {
             LOG(!off ? "switched on" : sd ? "switched off (kill switch: " KILL_NAME " on an SD card)"
                                           : "switched off (kill switch: " OFF_FILE ")");
             guard_strikes = read_u(STRIKES_FILE);    /* the menu's reset empties it as well */
+            guard_dec_fails = read_u(DEC_FAILS_FILE);
+            off_reason = (off && !sd) ? read_u(OFF_FILE) : 0;
         }
         switch_off = (unsigned)off;
         switch_by_sd = (unsigned)sd;
@@ -239,6 +249,7 @@ static unsigned guard_users;
 static void guard_init(void)
 {
     guard_strikes = read_u(STRIKES_FILE);
+    guard_dec_fails = read_u(DEC_FAILS_FILE);
     if (exists(BUSY_FILE)) {
         unsigned s = guard_strikes + 1;
         write_u(STRIKES_FILE, s);
@@ -263,6 +274,31 @@ static void guard_busy(unsigned who, int on)
         unlink(BUSY_FILE);
         if (guard_strikes || read_u(STRIKES_FILE)) { write_u(STRIKES_FILE, 0); guard_strikes = 0; guard_state(); }
     }
+}
+/* A decode run failed (dec_player.c): count it on the flash; DEC_FAILS_MAX in a row switch the hook
+ * off (video-off = 2), as two crashes do. May run on the decode thread or, for a hung decode
+ * thread, on DisplayManager's encoder reader thread (dec_check_hung). */
+static void guard_dec_fail(const char *why)
+{
+    unsigned n = guard_dec_fails + 1;
+    guard_dec_fails = n;
+    write_u(DEC_FAILS_FILE, n);
+    LOG(why);
+    LOGV("dec: decoder failures in a row", n);
+    if (n >= DEC_FAILS_MAX && !disabled_for_good) {
+        write_u(OFF_FILE, 2);
+        disabled_for_good = 2;
+        LOG("off after repeated decoder failures; on again: AAtoKombi -> Tools in the Green Engineering Menu, or reinstall");
+    }
+    guard_state();
+}
+/* a decode run went well (long enough, and ended with the stream): the count starts again */
+static void guard_dec_ok(void)
+{
+    if (!guard_dec_fails) return;
+    guard_dec_fails = 0;
+    write_u(DEC_FAILS_FILE, 0);
+    guard_state();
 }
 
 /* ---------- resolution and build checks ---------- */
@@ -486,6 +522,7 @@ EXPORT void *mmfbq_get_and_wait(void *q, const struct timespec *deadline)
 {
     resolve();
     if (omx_missing) { usleep(WAIT_SLICE_MS * 1000); return NULL; }     /* "nothing came in time" */
+    dec_check_hung();
     if (!dec_started) { dec_started = 1; dec_start(); keys_start(); px_start(); nav_start(); scr_start(); }   /* decode-mode, J5 key, pixel probe, nav app, Screen diagnostics threads */
     if (!reader_return || (uintptr_t)__builtin_return_address(0) != reader_return)
         return real_get_and_wait(q, deadline);

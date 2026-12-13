@@ -6,9 +6,10 @@ import de.adi961.miblogger.MIBLogger;
  * The crash guard of libkb_dm.so (the DisplayManager hook that puts Android Auto's map on the
  * cluster): its state for the log and the Green Engineering Menu, and the menu's reset.
  *
- * libkb_dm writes STATE_FILE on every change: "dm_hook=&lt;on|off-file|off-sd|off-crashes&gt;
- * dm_strikes=&lt;n&gt;" (native/src/dm_hook.c). Two video sessions in a row that did not end normally
- * (the unit restarted or lost power while the phone's video was on the cluster) make it write
+ * libkb_dm writes STATE_FILE on every change: "dm_hook=&lt;on|off-file|off-sd|off-crashes|
+ * off-decoder&gt; dm_strikes=&lt;n&gt; dm_dec_fails=&lt;n&gt;" (native/src/dm_hook.c). Two video sessions in a
+ * row that did not end normally (the unit restarted or lost power while the phone's video was on
+ * the cluster), or three failed decode runs in a row (mm-renderer's decoder broke), make it write
  * OFF_FILE: the hook then stays off at every start until that file is removed. Java 1.3 source;
  * never throws.
  */
@@ -20,6 +21,7 @@ public final class DmGuard {
     static final String OFF_FILE = VAR + "video-off";
     static final String STRIKES_FILE = VAR + "dm-strikes";
     static final String BUSY_FILE = VAR + "dm-busy";
+    static final String DEC_FAILS_FILE = VAR + "dm-dec-fails";
     static final String SD_FILE = "aatokombi-video-disable";
     private static final long CHECK_MS = 5000;
 
@@ -43,10 +45,17 @@ public final class DmGuard {
     static String describe(String line) {
         String st = value(line, "dm_hook");
         if (st == null || st.length() == 0 || "-".equals(st)) return "not loaded";
-        int strikes = 0;
+        int strikes = 0, fails = 0;
         try { strikes = Integer.parseInt(value(line, "dm_strikes")); } catch (Throwable t) {}
-        if ("on".equals(st)) return strikes > 0 ? "on (" + strikes + " unfinished)" : "on";
+        try { fails = Integer.parseInt(value(line, "dm_dec_fails")); } catch (Throwable t) {}
+        if ("on".equals(st)) {
+            String s = "on";
+            if (strikes > 0) s += ", " + strikes + " unfinished";
+            if (fails > 0) s += ", " + fails + " decoder fail" + (fails > 1 ? "s" : "");
+            return s;
+        }
         if ("off-crashes".equals(st)) return "OFF after " + strikes + " crashes";
+        if ("off-decoder".equals(st)) return "OFF after " + fails + " decoder failures";
         if ("off-sd".equals(st)) return "OFF: " + SD_FILE + " on SD";
         if ("off-file".equals(st)) return strikes >= 2 ? "OFF after " + strikes + " crashes" : "OFF: video-off file";
         return st;
@@ -89,7 +98,7 @@ public final class DmGuard {
     public static String reset() {
         String line = Settings.read(STATE_FILE);
         boolean wasOff = off(line);
-        int removed = delete(OFF_FILE) + delete(STRIKES_FILE) + (wasOff ? delete(BUSY_FILE) : 0);
+        int removed = delete(OFF_FILE) + delete(STRIKES_FILE) + delete(DEC_FAILS_FILE) + (wasOff ? delete(BUSY_FILE) : 0);
         String r;
         if ("off-sd".equals(value(line, "dm_hook"))) r = "SD card still has " + SD_FILE;
         else if (removed == 0) r = "Cluster video hook: nothing to reset";

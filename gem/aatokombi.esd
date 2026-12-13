@@ -393,7 +393,7 @@ keyValue
 
 keyValue
     value   String sys 0x00000000 0
-    label   "Video hook off after 2 crashes in a row: turn it on again here"
+    label   "Video hook off after crashes / decoder failures: on again here"
     poll    0
 
 keyValue

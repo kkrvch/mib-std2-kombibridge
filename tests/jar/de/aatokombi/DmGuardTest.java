@@ -9,7 +9,11 @@ public final class DmGuardTest {
         check("no file", "not loaded".equals(DmGuard.describe(null)));
         check("probe dash", "not loaded".equals(DmGuard.describe("dm_hook=-")));
         check("on", "on".equals(DmGuard.describe("dm_hook=on dm_strikes=0\n")));
-        check("on, one unfinished", "on (1 unfinished)".equals(DmGuard.describe("dm_hook=on dm_strikes=1\n")));
+        check("on, one unfinished", "on, 1 unfinished".equals(DmGuard.describe("dm_hook=on dm_strikes=1\n")));
+        check("on, decoder fails", "on, 2 decoder fails".equals(DmGuard.describe("dm_hook=on dm_strikes=0 dm_dec_fails=2\n")));
+        check("on, one decoder fail", "on, 1 unfinished, 1 decoder fail".equals(DmGuard.describe("dm_hook=on dm_strikes=1 dm_dec_fails=1\n")));
+        check("off decoder", "OFF after 3 decoder failures".equals(DmGuard.describe("dm_hook=off-decoder dm_strikes=0 dm_dec_fails=3\n")));
+        check("off() decoder", DmGuard.off("dm_hook=off-decoder dm_strikes=0 dm_dec_fails=3"));
         check("off now", "OFF after 2 crashes".equals(DmGuard.describe("dm_hook=off-crashes dm_strikes=2\n")));
         check("off earlier", "OFF after 2 crashes".equals(DmGuard.describe("dm_hook=off-file dm_strikes=2\n")));
         check("off by hand", "OFF: video-off file".equals(DmGuard.describe("dm_hook=off-file dm_strikes=0\n")));

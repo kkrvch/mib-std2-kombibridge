@@ -97,6 +97,83 @@ static void *dec_dict1(const char *k, const char *v)
 typedef int (*timer_timeout_t)(int, int, const void *, const unsigned long long *, unsigned long long *);
 static timer_timeout_t dec_tt;
 static unsigned dec_timeouts;
+
+/*
+ * Decoder health. Seen on the unit: mm-renderer's i.MX6 decoder of our context broke
+ * ("fill_bitstream_buffer:Error:space=(..)<=0", then "Video plays to End" / EOF); about 2 s later
+ * the SAL's own Android Auto player could no longer send ("H264VideoPlayer processVideoData() -
+ * Failed to send data packet" every 2 s) and 50-80 s later the SAL died. A decode run therefore
+ * ends as failed (and the context is destroyed, which frees the decoder) when
+ *  - mm-renderer reports an error or leaves the playing state (dec_events),
+ *  - DEC_SEND_FAILS sends in a row are refused or time out,
+ * and the hung check (dec_check_hung, from DisplayManager's encoder thread) counts a decode thread
+ * that has been stuck for DEC_HUNG_MS in one mm-renderer call. Failed runs are counted on the flash
+ * (guard_dec_fail): DEC_FAILS_MAX in a row switch the hook off; a run of DEC_GOOD_MS or more that
+ * ends with the stream clears the count.
+ */
+#define DEC_SEND_FAILS   6u          /* sends refused / timed out in a row (each waits up to 0.5 s) */
+#define DEC_HUNG_MS      10000u
+#define DEC_GOOD_MS      60000u
+#define DEC_EVENT_MS     200u        /* mm-renderer events read this often */
+#define DEC_EVENT_LOGS   24u         /* events logged per run (to check the enum values below) */
+typedef const int *(*mmr_event_get_t)(void *);
+static mmr_event_get_t dec_event_get;
+static volatile unsigned dec_beat_ms;    /* last sign of life of a decode run, 0 = none running */
+static unsigned dec_send_errs, dec_evpoll, dec_ev_logged, dec_playing_seen;
+static const char *dec_why;              /* why the run failed, NULL = it did not */
+static int dec_hung_noted;
+
+static void dec_beat(void) { dec_beat_ms = now_ms() | 1u; dec_hung_noted = 0; }
+
+/* at the start of a run (dec_run) */
+static void dec_health_reset(void)
+{
+    dec_beat();
+    dec_send_errs = 0; dec_evpoll = 0; dec_ev_logged = 0; dec_playing_seen = 0; dec_why = NULL;
+    if (!dec_event_get) {
+        void *h = dlopen("libmmrndclient.so.1", RTLD_LAZY);
+        if (h) dec_event_get = (mmr_event_get_t)dlsym(h, "mmr_event_get");
+        if (!dec_event_get) LOG("dec: mmr_event_get not found, decoder errors are seen only by refused sends");
+    }
+}
+
+/*
+ * mm-renderer's events of our context. mmr_event_get() does not wait; mmr_event_t begins with
+ * {int type; int state}. The values are those of the QNX headers (MMR_EVENT_NONE 0, ERROR 1,
+ * STATE 2; MMR_STATE_STOPPED 2, PLAYING 3). They are only acted on once this run has seen a STATE
+ * event with PLAYING - so a build whose values differ never stops a good run; the first
+ * DEC_EVENT_LOGS events of each run are logged (type * 100 + state) to check them.
+ * Returns why the run has to end, NULL to go on.
+ */
+static const char *dec_events(void *ctx)
+{
+    unsigned k;
+    if (!dec_event_get) return NULL;
+    for (k = 0; k < 8; k++) {
+        const int *e = dec_event_get(ctx);
+        int type, state;
+        if (!e) return NULL;
+        type = e[0]; state = e[1];
+        if (type == 0) return NULL;
+        if (dec_ev_logged < DEC_EVENT_LOGS) { dec_ev_logged++; LOGV("dec: mm-renderer event (type*100+state)", (unsigned)(type * 100 + state)); }
+        if (type == 2 && state == 3) dec_playing_seen = 1;
+        else if (dec_playing_seen && type == 1) return "dec: mm-renderer reports an error: decoder failure";
+        else if (dec_playing_seen && type == 2) return "dec: mm-renderer left the playing state: decoder failure";
+    }
+    return NULL;
+}
+
+/* DisplayManager's encoder reader thread, at every buffer request: the decode thread stuck */
+static void dec_check_hung(void)
+{
+    unsigned b = dec_beat_ms;
+    /* kbcv_fresh: the decode thread may write its stamp just after this thread took now_ms(); a
+     * stamp ahead of now counts as fresh (the unsigned difference wrapped and read as "stuck") */
+    if (!b || dec_hung_noted || kbcv_fresh(now_ms(), b, DEC_HUNG_MS)) return;
+    dec_hung_noted = 1;
+    guard_dec_fail("dec: the decode thread is stuck in mm-renderer for 10 s: decoder failure");
+}
+
 static int mdev_send(unsigned kind, const void *a, unsigned an, const void *b, unsigned bn)
 {
     int rc;
@@ -108,8 +185,10 @@ static int mdev_send(unsigned kind, const void *a, unsigned an, const void *b, u
     if (an) { iov[n].base = (void *)a; iov[n].len = an; n++; }
     if (bn) { iov[n].base = (void *)b; iov[n].len = bn; n++; }
     if (dec_tt) { unsigned long long ns = 500000000ull; dec_tt(CLOCK_MONOTONIC, (1 << 4) | (1 << 6), NULL, &ns, NULL); }
+    dec_beat();
     rc = MsgSendv(dec_coid, iov, n, NULL, 0);
-    if (rc < 0) dec_timeouts++;
+    if (rc < 0) { dec_timeouts++; dec_send_errs++; } else dec_send_errs = 0;
+    dec_beat();
     return rc;
 }
 
@@ -300,6 +379,7 @@ static void dec_run(void)
         }
     }
     dec_win[0] = r[0]; dec_win[1] = r[1]; dec_win[2] = r[2]; dec_win[3] = r[3];
+    dec_health_reset();
     if (!dec_resolve()) return;
     if (!dec_tt) { void *hc = dlopen("libc.so.3", RTLD_LAZY); if (hc) dec_tt = (timer_timeout_t)dlsym(hc, "TimerTimeout"); }
     if (!dec_tt) LOG("dec: TimerTimeout not found, sends may block");
@@ -331,6 +411,7 @@ static void dec_run(void)
     if (M.inparm) { void *d = dec_dict1("VideoDecoderLowLatencyMode", "1"); if (d && M.inparm(ctx, d) < 0) dec_log_err("dec: input parameters failed, error", ctx); }
     for (tries = 0; tries < 20 && dec_coid < 0; tries++) { dec_coid = name_open(DEC_MDEV, 0); if (dec_coid < 0) usleep(100000); }
     if (dec_coid < 0) { LOG("dec: name_open of the mdev failed"); goto done; }
+    dec_beat();
     if (M.play(ctx) < 0) { dec_log_err("dec: play failed, error", ctx); goto done; }
     {
         uint32_t f[8];
@@ -345,6 +426,7 @@ static void dec_run(void)
     while (dec_stream_alive() && !switched_off()) {
         unsigned head = kv->write_seq;
         kv->rd_alive_ms = now_ms() | 1u;              /* the HMI hides its own cluster map meanwhile */
+        dec_beat();
         if (head - next >= KBCV_INDEX) { next = head - 1; cfg_sent = 0; }
         if (head == next) usleep(5000);
         while (next != head) {
@@ -375,6 +457,8 @@ static void dec_run(void)
         if (i - srcpoll >= 1000u) { srcpoll = i; if (dec_read_src(src, srctxt, sizeof(srctxt))) dec_set_src(ctx, out, src); }
         if (!cfg_sent && !asked && i - start >= 2000u) { asked = 1; kv->want_idr = 1; LOG("dec: no key frame for 2 s, asking for one"); }
         if (i - report >= 60000u) { report = i; LOGV("dec: frames sent", sent); if (dec_timeouts) LOGV("dec: send errors/timeouts", dec_timeouts); }
+        if (dec_send_errs >= DEC_SEND_FAILS) { dec_why = "dec: the decoder takes no data (sends refused or timed out): decoder failure"; break; }
+        if (i - dec_evpoll >= DEC_EVENT_MS) { dec_evpoll = i; if ((dec_why = dec_events(ctx)) != NULL) break; }
     }
     LOGV("dec: stopping, frames sent", sent);
     if (dec_timeouts) LOGV("dec: send errors/timeouts", dec_timeouts);
@@ -406,9 +490,15 @@ static void *dec_thread(void *arg)
         { int fd = open(DEC_RUN_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666); if (fd >= 0) close(fd); }
         dec_timeouts = 0;
         LOG("dec: decode mode starts");
-        dec_run();
+        {
+            unsigned t0 = now_ms();
+            dec_run();
+            dec_beat_ms = 0;
+            if (dec_why) guard_dec_fail(dec_why);
+            else if (now_ms() - t0 >= DEC_GOOD_MS && !switched_off()) guard_dec_ok();
+        }
         unlink(DEC_RUN_FILE);
-        usleep(1000000);                       /* no tight retry loop after a failure */
+        usleep(dec_why ? 2000000 : 1000000);   /* no tight retry loop after a failure */
     }
     return NULL;
 }

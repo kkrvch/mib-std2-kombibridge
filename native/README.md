@@ -188,11 +188,21 @@ waze      150 260 470 470                   # no template: for all four
   cluster (written once per video session, removed when it ends normally). Found at start = the
   session before ended in a crash or power cut: the log says `the previous video session did not
   end normally, strike N`. Two in a row write `video-off`. To clear: Green Engineering Menu ->
-  AAtoKombi -> Tools -> "Re-enable the cluster video hook" (removes `video-off`, `dm-strikes` and
-  `dm-busy`; the hook runs again within 2 s, no restart), or reinstall. If that line appears after
+  AAtoKombi -> Tools -> "Re-enable the cluster video hook" (removes `video-off`, `dm-strikes`,
+  `dm-dec-fails` and `dm-busy`; the hook runs again within 2 s, no restart), or reinstall. If that line appears after
   an ordinary ignition-off, tell the author: the guard would then switch the hook off after two trips.
-- The guard's state: `/dev/shmem/aatokombi-dm-guard`, `dm_hook=<on|off-file|off-sd|off-crashes>
-  dm_strikes=<n>` (rewritten on change). The same two values are in libgal's `aa_cluster_probe`,
+- Decoder failures (decode mode): a decode run ends as failed when mm-renderer reports an error or
+  leaves the playing state, when 6 sends in a row are refused or time out, or (checked from
+  DisplayManager's encoder thread) when the decode thread is stuck in one mm-renderer call for 10 s.
+  The context is destroyed (that frees the decoder) and a new run starts 2 s later. Failed runs in
+  a row are counted in `/tsd/var/aatokombi/dm-dec-fails`; three switch the hook off like the crash
+  guard (`video-off` = 2); a run of a minute or more that ends with the stream clears the count.
+  Background: mm-renderer's i.MX6 decoder of our context broke (`fill_bitstream_buffer:Error:
+  space=(..)<=0`, then EOF), the SAL's own player could not send any more (`Failed to send data
+  packet`) and the SAL died a minute later. The first 24 mm-renderer events of each run are logged
+  as `type*100+state`.
+- The guard's state: `/dev/shmem/aatokombi-dm-guard`, `dm_hook=<on|off-file|off-sd|off-crashes|
+  off-decoder> dm_strikes=<n> dm_dec_fails=<n>` (rewritten on change). The same two values are in libgal's `aa_cluster_probe`,
   the jar logs every change, and the menu shows it (AAtoKombi main screen and Tools).
 - Shared memory with the libgal: since version 4 a 4 MB byte ring with an index of the last 512
   frames (`shim/src/cluster_video_shm.h`, host test `tests/ring`). Version 3 had 24 fixed slots of
