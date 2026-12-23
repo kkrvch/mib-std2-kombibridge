@@ -92,7 +92,7 @@ public final class Config {
          */
         public static boolean SHOW_JUNCTION_SCHEMATIC = true;
 
-        static { Settings.load(); }   // the GEM menu's values (Settings) over these defaults
+        static { Settings.apply("Navigation"); }   // this group's GEM menu values (Settings) over its defaults
     }
 
     // ===== how the manoeuvre arrow develops as the turn gets closer ========================
@@ -134,7 +134,7 @@ public final class Config {
         public static int PREPARE_METERS = 1000;
         public static int PREPARE_SECONDS = 80;
 
-        static { Settings.load(); }   // the GEM menu's values (Settings) over these defaults
+        static { Settings.apply("ManeuverStages"); }   // this group's GEM menu values (Settings) over its defaults
     }
 
     // ===== now-playing =====================================================================
@@ -177,7 +177,7 @@ public final class Config {
          */
         public static boolean SHOW_COVER_ART = true;
 
-        static { Settings.load(); }   // the GEM menu's values (Settings) over these defaults
+        static { Settings.apply("Media"); }   // this group's GEM menu values (Settings) over its defaults
     }
 
     // ===== Android Auto's map on the AID ====================================================
@@ -327,7 +327,7 @@ public final class Config {
         /** The template at the first start; after that the one chosen last is kept on the unit. */
         public static final int INSETS_TEMPLATE = ClusterInsets.NARROW;
 
-        static { Settings.load(); }   // the GEM menu's values (Settings) over these defaults
+        static { Settings.apply("ClusterMap"); }   // this group's GEM menu values (Settings) over its defaults
     }
 
     // ===== compatibility and logging ========================================================
@@ -381,6 +381,6 @@ public final class Config {
          */
         public static int LOG_LEVEL = MIBLogger.INFO;
 
-        static { Settings.load(); }   // the GEM menu's values (Settings) over these defaults
+        static { Settings.apply("Advanced"); }   // this group's GEM menu values (Settings) over its defaults
     }
 }

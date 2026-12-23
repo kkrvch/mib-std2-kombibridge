@@ -20,6 +20,7 @@ for t in de.vw.mib.bap.mqbab2.navsd.functions.NavMappingTest \
          de.aatokombi.DmGuardTest \
          de.vw.mib.bap.mqbab2.navsd.functions.MediaViewRoutingTest \
          de.aatokombi.ModStateTest \
+         de.aatokombi.SettingsInitTest \
          de.adi961.miblogger.MIBLoggerTest \
          de.vw.mib.asl.internal.androidauto.target.MediaReaderTest \
          de.aatokombi.MutePauseTest; do
