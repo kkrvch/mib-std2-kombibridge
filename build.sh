@@ -154,7 +154,7 @@ docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" \
   -e CLUSTER_SINK="$CLUSTER_SINK" -e JAR_ONLY="$JAR_ONLY" -e SKIP_TESTS="${SKIP_TESTS:-0}" \
   -e CLUSTER_DEFINES="${CLUSTER_DEFINES:-}" -e DM_DUMP="$DM_ENV" \
   -e ALLOW_SHADOW_MISMATCH="${ALLOW_SHADOW_MISMATCH:-0}" \
-  "$IMAGE" /work/docker/entrypoint.sh
+  "$IMAGE" sh /work/docker/entrypoint.sh
 
 # 4) collect the two deployables
 echo "==> [4/4] collect -> $OUT"

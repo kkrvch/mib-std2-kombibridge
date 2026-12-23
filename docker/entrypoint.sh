@@ -24,7 +24,7 @@ echo "==> toolchain"
 echo "    $(javac -version 2>&1 | head -1) / $(clang --version | head -1) / $(ld.lld --version | head -1) / $(python3 --version 2>&1)"
 
 echo "==> building AAtoKombi.jar (HMI mod)"
-( cd /work/jar && ./build.sh )
+( cd /work/jar && sh ./build.sh )
 echo "      -> jar/build/AAtoKombi.jar"
 
 SHIM_BUILT=0
@@ -32,7 +32,7 @@ if [ "${JAR_ONLY:-0}" = "1" ]; then
   echo "==> jar-only build: no libgal, no libkb_dm.so"
 elif [ -f /work/shim/lib/libext.google.gal.receiver.so ]; then
   echo "==> building patched libext.google.gal.receiver.so (shim)"
-  ( cd /work/shim && ./build.sh )   # default LIBGAL = shim/lib/libext.google.gal.receiver.so
+  ( cd /work/shim && sh ./build.sh )   # default LIBGAL = shim/lib/libext.google.gal.receiver.so
   echo "      -> shim/build/libext.google.gal.receiver.so"
   SHIM_BUILT=1
 else
@@ -40,7 +40,7 @@ else
 fi
 if [ "${CLUSTER_SINK:-0}" = "1" ] && [ "${JAR_ONLY:-0}" != "1" ]; then
   echo "==> building native/build/libkb_dm.so (DisplayManager hook, AA cluster map)"
-  ( cd /work/native && ./build.sh )
+  ( cd /work/native && sh ./build.sh )
 fi
 
 if [ "${SKIP_TESTS:-0}" = "1" ]; then
