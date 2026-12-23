@@ -1,7 +1,6 @@
 #!/bin/sh
-# Host test of native/install/uninstall_dm_hook.sh in a fake root (KB_ROOT): the library is deleted
-# only when cpu.conf has been rewritten without it; a failing sed or mv, or an entry the script cannot
-# take out, leaves both the library and cpu.conf as they were.
+# Exercise the uninstaller in a fake root. Keep the library whenever the script
+# cannot verify that the active cpu.conf is free of references to it.
 cd "$(dirname "$0")/../.."
 SCRIPT="$PWD/native/install/uninstall_dm_hook.sh"
 W="${TMPDIR:-/tmp}/kb_uninstall_$$"
@@ -49,6 +48,35 @@ printf '#!/bin/sh\n[ "$1" = "-n" ] && exec /bin/sed "$@"\nexit 4\n' > "$W/bin/se
 check "sed fails: exit code"                    "$(run "$W/bin")" "1"
 check "sed fails: library kept"                 "$(lib)" "kept"
 check "sed fails: cpu.conf unchanged"           "$(conf_same)" "same"
+
+# Fail each lookup in turn, including verification after a successful move.
+REAL_GREP=$(command -v grep)
+export REAL_GREP FAIL_AT
+for FAIL_AT in 1 2 3; do
+  setup "$LINE_ON"
+  cat > "$W/bin/grep" <<'EOF'
+#!/bin/sh
+if [ "$1" = -q ]; then
+  n=0
+  if [ -f "$KB_ROOT/reads" ]; then read -r n < "$KB_ROOT/reads"; fi
+  n=$((n + 1))
+  echo "$n" > "$KB_ROOT/reads"
+  if [ "$n" = "$FAIL_AT" ]; then exit 2; fi
+fi
+exec "$REAL_GREP" "$@"
+EOF
+  chmod +x "$W/bin/grep"
+  check "grep $FAIL_AT fails: exit code"        "$(run "$W/bin")" "1"
+  check "grep $FAIL_AT fails: library kept"     "$(lib)" "kept"
+  check "grep $FAIL_AT fails: back to ro once"  "$(ro_count)" "1"
+  if [ "$FAIL_AT" = 3 ]; then
+    check "readback fails after the move"       "$(conf_same)" "changed"
+    check "retry after readback failure"        "$(run)" "0"
+    check "retry removes the unused library"    "$(lib)" "gone"
+  else
+    check "grep $FAIL_AT fails: cpu.conf unchanged" "$(conf_same)" "same"
+  fi
+done
 
 setup '   envar LD_PRELOAD /tsd/lib/aatokombi/libkb_dm.so'
 check "entry it cannot take out: exit code"     "$(run)" "1"

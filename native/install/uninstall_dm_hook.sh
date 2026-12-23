@@ -3,10 +3,8 @@
 # Removes only our entry from cpu.conf; the stock copy saved by the installer stays in
 # /tsd/var/aatokombi/cpu.conf.stock. Reboot afterwards.
 #
-# The library is deleted only once cpu.conf has been written and read back without it. A library
-# named in LD_PRELOAD that is missing keeps DisplayManager from starting and the unit resets, so on
-# any failure (sed, chmod, mv, a partition that stays read-only) the library stays where it is and
-# cpu.conf keeps working as before.
+# A missing library named in LD_PRELOAD prevents DisplayManager from starting.
+# Keep it on any error, even if the move succeeded but the readback failed.
 #
 # KB_ROOT is for the host test only (tests/uninstall): a fake root in front of every path.
 ROOT="${KB_ROOT:-}"
@@ -25,24 +23,34 @@ trap ro 0
 keep() {   # reason
   rm -f "$CPU.new"
   echo "$1"
-  echo "libkb_dm.so NOT removed, cpu.conf left as it was. Restore by hand if needed: cp $STOCK $CPU"
+  echo "libkb_dm.so NOT removed. Restore by hand if needed: cp $STOCK $CPU"
   [ -s "$CPU" ] && show
   exit 1
 }
 
+# Only grep status 1 confirms absence. A read error must stop the uninstall.
+names_hook() {
+  grep_rc=0
+  grep -q 'libkb_dm\.so' "$1" || grep_rc=$?
+  case "$grep_rc" in
+    0|1) return "$grep_rc" ;;
+    *) keep "cannot check $1 for libkb_dm.so" ;;
+  esac
+}
+
 [ -s "$CPU" ] || keep "cannot read $CPU"
 
-if grep -q 'libkb_dm.so' "$CPU"; then
-  sed 's#:/tsd/lib/aatokombi/libkb_dm.so##g' "$CPU" > "$CPU.new" || keep "sed failed"
+if names_hook "$CPU"; then
+  sed 's#:/tsd/lib/aatokombi/libkb_dm\.so##g' "$CPU" > "$CPU.new" || keep "sed failed"
   [ -s "$CPU.new" ] || keep "the edited cpu.conf came out empty"
-  if grep -q 'libkb_dm.so' "$CPU.new"; then
+  if names_hook "$CPU.new"; then
     keep "cpu.conf names libkb_dm.so in a form this script does not take out"
   fi
   chmod 644 "$CPU.new" || keep "chmod failed"
   mv -f "$CPU.new" "$CPU" || keep "mv failed (is the partition writable?)"
   sync
   # read back what is on the partition now
-  if [ ! -s "$CPU" ] || grep -q 'libkb_dm.so' "$CPU"; then
+  if [ ! -s "$CPU" ] || names_hook "$CPU"; then
     keep "cpu.conf still names libkb_dm.so after the move"
   fi
   echo "cpu.conf: libkb_dm.so taken out of DisplayManager's LD_PRELOAD"
