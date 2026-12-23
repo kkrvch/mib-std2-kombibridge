@@ -73,16 +73,22 @@ public final class Settings {
     static final int STATUS_FIRST = 9101;
     static final int STATUS_LAST = 9109;
 
-    private static int[] values;
-    private static int[] defaults;
-    private static boolean loading, loaded;
+    /**
+     * The current values and the defaults (Config's values when its group was initialised), by
+     * entry. Guarded by LOCK. LOCK is never held while a class is initialised or while another
+     * class of the mod is called: a thread that holds it only touches these arrays, FILE and fields
+     * of Config groups that are already initialised (see ready()).
+     */
+    private static final int[] values = new int[ENTRIES.length];
+    private static final int[] defaults = new int[ENTRIES.length];
+    private static final Object LOCK = new Object();
     private static String lastAction = "";
 
     private static int key(int i) { return ((Integer) ENTRIES[i][0]).intValue(); }
     private static int kind(int i) { return ((Integer) ENTRIES[i][1]).intValue(); }
     static String name(int i) { return ENTRIES[i][2] + "." + ENTRIES[i][3]; }
 
-    private static int index(int key) {
+    static int index(int key) {
         for (int i = 0; i < ENTRIES.length; i++) {
             if (key(i) == key) return i;
         }
@@ -121,36 +127,74 @@ public final class Settings {
         }
     }
 
+    /** A value FILE does not set. */
+    static final int ABSENT = Integer.MIN_VALUE;
+
     /**
-     * Once, from the first Config group that is used: the defaults from Config, then FILE over
-     * them. The other groups are initialised by the reflection here (their own load() call
-     * returns at once).
+     * FILE, read once when the first Config group is initialised. Touches neither Config nor
+     * MIBLogger (whose instance reads Config.Advanced), so its initialisation cannot wait for a
+     * Config group.
      */
-    public static synchronized void load() {
-        if (loaded || loading) return;
-        loading = true;
+    private static final class Stored {
+        private Stored() {}
+        static final int[] VALUES = fileValues(read(FILE));
+    }
+
+    /** FILE's text by entry: the value it sets, clamped, or ABSENT. */
+    static int[] fileValues(String text) {
+        int[] v = new int[ENTRIES.length];
+        for (int i = 0; i < v.length; i++) v[i] = ABSENT;
+        if (text != null) parseInto(text, v);
+        for (int i = 0; i < v.length; i++) if (v[i] != ABSENT) v[i] = clampValue(i, v[i]);
+        return v;
+    }
+
+    /**
+     * From the static initialiser of the Config group named group, on the thread that initialises
+     * it: records that group's defaults and puts FILE's values over them. Touches no other group,
+     * so two threads that initialise two groups at the same time cannot wait for each other (the
+     * old Settings.load() read every group from inside the first one's initialiser, under the
+     * Settings monitor, and deadlocked when another group was initialised at the same moment).
+     */
+    static void apply(String group) {
         try {
-            values = new int[ENTRIES.length];
-            defaults = new int[ENTRIES.length];
+            int[] file = Stored.VALUES;
             for (int i = 0; i < ENTRIES.length; i++) {
-                defaults[i] = readField(i);
-                values[i] = defaults[i];
-            }
-            String text = read(FILE);
-            if (text != null) {
-                int n = parseInto(text, values);
-                for (int i = 0; i < ENTRIES.length; i++) {
-                    values[i] = clampValue(i, values[i]);
-                    if (values[i] != defaults[i]) writeField(i, values[i]);
+                if (!group.equals(ENTRIES[i][2])) continue;
+                int d = readField(i);       // this group: it is being initialised on this thread
+                int v = file[i] != ABSENT ? file[i] : d;
+                synchronized (LOCK) {
+                    defaults[i] = d;
+                    values[i] = v;
                 }
-                MIBLogger.getInstance().setLogLevel(Config.Advanced.LOG_LEVEL);
+                if (v != d) writeField(i, v);
+            }
+            if ("Advanced".equals(group)) {
+                // No setLogLevel needed: the MIBLogger instance takes Config.Advanced.LOG_LEVEL when
+                // it is made, which needs this group initialised, so it already sees FILE's level.
+                // Logging from here is safe: Advanced's initialisation waits for no other group.
+                int n = 0;
+                for (int i = 0; i < file.length; i++) if (file[i] != ABSENT) n++;
                 if (n > 0) MIBLogger.getInstance().info("settings: " + n + " values from " + FILE);
             }
         } catch (Throwable t) {
             Quiet.note("Settings#2", t);
-        } finally {
-            loading = false;
-            loaded = true;
+        }
+    }
+
+    private static final String[] GROUPS = {"Navigation", "ManeuverStages", "Media", "ClusterMap", "Advanced"};
+
+    /**
+     * Before the menu reads or writes: every Config group initialised (each applies its own values),
+     * with no lock held, so that LOCK is later taken only around groups that are ready.
+     */
+    static void ready() {
+        for (int g = 0; g < GROUPS.length; g++) {
+            try {
+                Class.forName("de.aatokombi.Config$" + GROUPS[g]);
+            } catch (Throwable t) {
+                Quiet.note("Settings#3", t);
+            }
         }
     }
 
@@ -189,21 +233,23 @@ public final class Settings {
 
     /** Whether key is one of ours (an entry, the template, a status line or an action). */
     public static boolean owns(long key) {
-        load();
         int k = (int) key;
         return index(k) >= 0 || k == KEY_TEMPLATE || k == KEY_DEBUG_LOG || (k >= STATUS_FIRST && k <= STATUS_LAST)
                 || (k >= KEY_INSET_FIRST && k <= KEY_INSET_LAST) || isAction(k);
     }
 
     /** The menu reads an int. */
-    public static synchronized int readInt(long key) {
-        load();
+    public static int readInt(long key) {
+        ready();
         int k = (int) key;
         if (k == KEY_TEMPLATE) return ClusterInsets.current();
         if (k >= KEY_INSET_FIRST && k <= KEY_INSET_LAST) return InsetsEditor.read(k - KEY_INSET_FIRST);
         if (k == KEY_DEBUG_LOG) return Config.Advanced.LOG_LEVEL <= MIBLogger.DEBUG ? 1 : 0;
         int i = index(k);
-        return i >= 0 ? values[i] : 0;
+        if (i < 0) return 0;
+        synchronized (LOCK) {
+            return values[i];
+        }
     }
 
     /** The menu writes a string: a GEM "button" without a type ("value hmi ns key 1"). Taken as an int. */
@@ -220,7 +266,7 @@ public final class Settings {
 
     /** The menu writes an int (a setting, or an action). */
     public static void writeInt(long key, int v) {
-        load();
+        ready();
         int k = (int) key;
         ClusterVideo.log("GEM write " + k + " = " + v);
         try {
@@ -241,7 +287,7 @@ public final class Settings {
                 else lastAction = ClusterInsets.restoreTable();
                 return;
             }
-            synchronized (Settings.class) {
+            synchronized (LOCK) {
                 int i = index(k);
                 if (i < 0) return;
                 values[i] = clampValue(i, v);
@@ -250,7 +296,7 @@ public final class Settings {
             }
             applied(k);
         } catch (Throwable t) {
-            Quiet.note("Settings#3", t);
+            Quiet.note("Settings#4", t);
         }
     }
 
@@ -285,12 +331,14 @@ public final class Settings {
     }
 
     /** Back to the values of Config (and the build's log level); FILE is emptied. */
-    private static synchronized void reset() {
-        for (int i = 0; i < ENTRIES.length; i++) {
-            values[i] = defaults[i];
-            writeField(i, defaults[i]);
+    private static void reset() {
+        synchronized (LOCK) {
+            for (int i = 0; i < ENTRIES.length; i++) {
+                values[i] = defaults[i];
+                writeField(i, defaults[i]);
+            }
+            save();
         }
-        save();
         ClusterVideo.applyMode();
         KombiMap.refreshPlate();
         MIBLogger.getInstance().setLogLevel(Config.Advanced.LOG_LEVEL);
