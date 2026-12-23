@@ -59,6 +59,7 @@ else
   run_test "display density (tests/sdr)"     /work/tests/sdr/run.sh
   run_test "jar (tests/jar)"                 /work/tests/jar/run.sh
   run_test "shadow check (tests/shadows)"    /work/tests/shadows/run.sh
+  run_test "hook uninstall (tests/uninstall)" /work/tests/uninstall/run.sh
   if [ "$SHIM_BUILT" = "1" ]; then
     run_test "libgal layouts (tests/inject)" /work/tests/inject/run.sh
   fi
