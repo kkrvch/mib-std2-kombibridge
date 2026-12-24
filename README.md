@@ -18,7 +18,8 @@ BAP cluster variants — so the same build works whether your cluster speaks the
 protocol.
 
 > **Status:** working (navigation in the cluster's media widget, or the real Navigation menu on a
-> nav-capable cluster, + real now-playing track).
+> nav-capable cluster, + real now-playing track). NEW: Android Auto's own map on the
+> Active Info Display (AID).
 > Personal/educational modding project. Use COMPLETELY at your own risk.
 
 ## Demo
@@ -35,6 +36,19 @@ protocol.
   <em><strong>Media mode:</strong> the real now-playing track (artist / album / title) with an ASCII progress
   bar (<code>Media.SHOW_PROGRESS</code>, off by default), shown when no route guidance is active.</em>
 </p>
+
+### Android Auto map on the Active Info Display
+
+<p align="center">
+  <img src="docs/img/cluster-aa-map-aid.jpg" alt='Android Auto map on the 10.25" AID during guidance' width="640">
+  <img src="docs/img/cluster-aa-map-aid-noplate.jpg" alt='the same without the plate, the map using the freed room' width="640">
+  <img src="docs/img/cluster-aa-map-aid-800.jpg" alt='Android Auto map on the 12.3" AID (800x480 map)' width="640">
+</p>
+
+With `ClusterMap.ENABLED` (the default) and `libkb_dm.so` installed, the phone renders its own
+map for the cluster and the AID shows it in place of the stock map. The driver switches between
+the AA map, the arrows and the stock map with the head unit's map/arrows button or a held
+steering-wheel key (`ClusterMap.MODE_KEY`).
 
 ### SEAT Virtual Cluster (Digital Cockpit)
 
@@ -101,6 +115,12 @@ stays gated on a non-nav unit. Full write-up with the binary evidence:
 **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)**; the nav-capable path:
 **[`docs/NAVIGATION_VIA_NAVSD.md`](docs/NAVIGATION_VIA_NAVSD.md)**.
 
+The Android Auto map on the AID adds a third part. A libgal built with `ClusterMap.ENABLED`
+advertises a second, cluster-type H.264 display to the phone (only when `libkb_dm.so` is installed
+on the unit) and passes its stream through shared memory to `native/libkb_dm.so`, a hook preloaded
+into DisplayManager, which sends it to the cluster in place of the stock map video. Details: [`native/README.md`](native/README.md) and
+[`shim/DESIGN_VIDEO_PIPELINE.md`](shim/DESIGN_VIDEO_PIPELINE.md).
+
 ---
 
 ## Repository layout
@@ -116,8 +136,16 @@ shim/     native libgal patch → builds the patched .so   (files + RE specs: sh
   build.sh    compile + link + inject
   lib/        ← put unit's libext.google.gal.receiver.so here
 
+native/   DisplayManager hook → builds libkb_dm.so (Android Auto map on the AID; native/README.md)
+  install/    telnet install / uninstall scripts for the hook
+
+gem/      aatokombi.esd — the AAtoKombi screens of the Green Engineering Menu
+
+tests/    host tests, run by every build
+
 docs/     ARCHITECTURE.md          — the design + notes
           NAVIGATION_VIA_NAVSD.md  — the nav-capable (navsd Navigation-menu) output path
+          INSTALL_FTP_TELNET.md    — install over FTP + Telnet
 
 build.sh          one-button build of BOTH artifacts from the toolbox dumps (all in Docker)
 docker/           the build toolchain image (JDK 8 + clang + lld + pyelftools)
@@ -127,13 +155,13 @@ tools/            optional firmware-extraction / shadow-verification helpers
 The on-device **deployment** (SD card, Green Engineering Menu, activate/deactivate scripts)
 lives in a separate toolbox repository —
 [olli991/mib-std2-pq-zr-toolbox](https://github.com/olli991/mib-std2-pq-zr-toolbox) — this repo
-only builds the two artifacts.
+only builds what the toolbox installs.
 
 ---
 
 ## Patch the unit (step by step)
 
-You build the two artifacts **against the exact files from your own unit**, then deploy them back
+You build the mod **against the exact files from your own unit**, then deploy the result
 with the toolbox. The libgal patch reads what it needs out of your file: the function addresses
 from its symbols and the object layouts (where the message router sits, the endpoint fields, the
 vtable slots, the buffer words) from the code of its own small functions. When that code does not
@@ -147,26 +175,43 @@ firmware a successful build is a good sign, not a test drive.
 
 ### 0. Prerequisites (once)
 - **The deployment toolbox** ([olli991/mib-std2-pq-zr-toolbox](https://github.com/olli991/mib-std2-pq-zr-toolbox)) set up for your unit.
+  Its AAtoKombi items are under **Customization → Navigation**. The release v1.5.1 already dumps
+  the two files below and installs the jar and the libgal, which is all a unit without an AID
+  needs. Installing `libkb_dm.so` (the AA map on the AID), dumping the DisplayManager files for it
+  and installing the AAtoKombi Green Engineering Menu need the toolbox from its **master** branch,
+  until a release includes them.
 - **Docker** — the whole build runs in containers (the vendored `tools/jxe2jar` converter + the JDK 8 / clang / lld / pyelftools
   toolchain), so nothing else needs installing.
 
 ### 1. Pull the two files off the unit (with the toolbox)
-Use the toolbox's **"Dump files"** menu item to copy these from the unit to your computer:
+Use the toolbox's **"Dump files"** item (Customization → Navigation) to copy these from the unit to
+the SD card, under `dump/<train>/<serial>/`:
 - **`MIBHMI.jxe`** — the HMI executable (from `/tsd/hmi/ifs/`). `build.sh` turns it into the HMI
   compile classpath (`MIBHMI.jar`) for you, inside Docker.
 - **`libext.google.gal.receiver.so`** — the stock GAL library (from `/tsd/lib/sal/gal/`). This is
   the file we patch, so it **must be the copy from the unit** (different firmware builds differ —
   that's exactly what the shim's auto-resolve handles).
+- The **master** toolbox also copies the **DisplayManager files** (`dm/`), pass that folder to the build (see step 2).
 
 > Keep an untouched backup of the original `libext.google.gal.receiver.so` — the toolbox's
 > Disable step restores it, but a manual backup is cheap insurance.
 
-### 2. Build both artifacts
+### 2. Build
 ```sh
 ./build.sh /path/to/your/MIBHMI.jxe /path/to/your/libext.google.gal.receiver.so
 # -> dist/AAtoKombi.jar                  (the HMI mod)
 # -> dist/libext.google.gal.receiver.so  (the patched libgal)
+# -> dist/libkb_dm.so                    (the DisplayManager hook, only with ClusterMap.ENABLED)
+# -> dist/aatokombi.esd                  (the AAtoKombi screens of the Green Engineering Menu)
 ```
+
+**No Active Info Display?** Set `ClusterMap.ENABLED = false` in
+`jar/src/de/aatokombi/Config.java` (or build with `CLUSTER_SINK=0`). The libgal is then built
+without the cluster display and no `libkb_dm.so` is made. Turn-by-turn and media work the same.
+
+Give the build the dumped DisplayManager files, so `libkb_dm.so`
+takes its addresses from them: `DM_DUMP=/path/to/dump/<train>/<serial>` anywhere among the
+arguments (details in [`native/README.md`](native/README.md)).
 
 To build the capture-only MST2 VideoSink probe, pass the environment variable through the Docker
 build:
@@ -182,7 +227,7 @@ The resulting `dist-probe/libext.google.gal.receiver.so` records callback counte
 The heavy one-shot forensic collector is opt-in with `VIDEO_PROBE_DEEP=1`; it is intended for a
 single controlled diagnostic run and is not the normal probe mode.
 
-Android Auto map on the Active Info Display (experimental) is switched with `ClusterMap.ENABLED` in
+Android Auto map on the Active Info Display is switched with `ClusterMap.ENABLED` in
 `jar/src/de/aatokombi/Config.java` (read by `build.sh`; `CLUSTER_SINK=0/1` in the environment
 overrides it). With it the patched libgal advertises a second, cluster-type H.264 display to the phone and passes its stream
 to DisplayManager through shared memory; `native/libkb_dm.so`, preloaded into DisplayManager, sends
@@ -190,11 +235,6 @@ it to the cluster in place of the stock map video. See `native/README.md` (insta
 risks) and `shim/DESIGN_VIDEO_PIPELINE.md`. If Android Auto stops connecting, put the normal libgal
 back; if the unit resets at boot, the toolbox's Disable AAtoKombi (or its `reset` file on the SD)
 takes the hook out again; over telnet `native/install/uninstall_dm_hook.sh` does the same.
-
-```sh
-./build.sh /path/to/your/MIBHMI.jxe /path/to/your/libext.google.gal.receiver.so dist-cluster   # ClusterMap.ENABLED = true
-# -> dist-cluster/{AAtoKombi.jar, libext.google.gal.receiver.so, libkb_dm.so}
-```
 
 If Docker reports `Operation not permitted` while writing `shim/build/navshim.o`, remove only the
 generated shim artifacts and rerun the same command:
@@ -209,8 +249,8 @@ stops the build before anything is copied to `dist/`. `SKIP_TESTS=1 ./build.sh .
 `./build.sh <MIBHMI.jxe> -` builds the jar only, for when the libgal on the unit stays as it is.
 
 Everything runs in Docker: it converts the `.jxe` to a jar, builds the toolchain image (cached
-after the first run), compiles both artifacts inside the container with the repo bind-mounted, and
-drops the two deployables in `dist/`.
+after the first run), compiles everything inside the container with the repo bind-mounted, and
+drops the files to deploy in `dist/`.
 
 On Windows, double-click `build.bat`. It needs Docker Desktop with Linux containers: when Docker
 Desktop is missing, it offers to install it with winget (administrator rights, possibly a reboot),
@@ -225,13 +265,14 @@ errors remain visible. The build adapts to your firmware automatically (the libg
 resolves its per-build addresses from the file you pass, and the jar is rebuilt against your unit's
 `MIBHMI.jar`).
 
-### 3. Deploy both artifacts back to the unit (with the toolbox)
-Put the two `dist/` outputs onto the toolbox SD card, then run the toolbox's Enable step:
+### 3. Deploy to the unit (with the toolbox)
+Put the `dist/` outputs onto the toolbox SD card, then run the toolbox's Enable step:
 - copy `dist/AAtoKombi.jar` to the SD `custom/java/` folder,
 - copy `dist/libext.google.gal.receiver.so` to the SD `custom/sal/` folder,
 - only for the Android Auto map on the cluster: copy `dist/libkb_dm.so` next to it, to `custom/sal/`,
 - for the settings screens in the Green Engineering Menu: copy `dist/aatokombi.esd` to the SD
-  `custom/greenmenu/` folder and install it with the toolbox's custom Green Engineering Menu step.
+  `custom/greenmenu/` folder. The master toolbox's Enable step installs it too; otherwise use the
+  toolbox's custom Green Engineering Menu step.
 
 The Enable step then installs the jar onto the HMI `-Xbootclasspath/p` (in `runHMI.sh`) and swaps in
 the patched libgal (keeping a backup of the original). With `libkb_dm.so` next to the libgal it also
@@ -251,6 +292,13 @@ goes through `/dev/shmem`, a RAM filesystem).
   a new route starts with navigation. This works when `Navigation.ENABLED` and `Media.ENABLED` are on.
   Nav-capable clusters and separate steering-wheel track buttons retain their normal behavior.
   Wheel view selection is not implemented for the PQ input path.
+- With `libkb_dm.so` installed and the cluster on its map view, the AID shows the Android Auto map
+  instead of the stock one.
+  `/dev/shmem/aatokombi-dm.log` must say `libOpenMAXAL layout confirmed`; `build differs` there
+  means the hook is inert on this firmware and the cluster keeps the stock map. The main AAtoKombi
+  screen of the Green Engineering Menu shows the state of the map and of the hook.
+
+  <!-- IMAGE: docs/img/gem-aatokombi.jpg - the AAtoKombi screen of the Green Engineering Menu -->
 - If something's off, check that `/dev/shmem/aa_nav` and `/dev/shmem/aa_media` exist and advance
   while the phone is connected (the patched libgal writes them) and the `MIBLogger` output for
   `AANavReader` / `ShmemMediaReader` lines.
