@@ -303,7 +303,7 @@ static u8  g_clusterInEp[EP_BYTES] __attribute__((aligned(8)));
 static u8  g_sdrBuf[8192];
 
 struct ClusterProbe {
-  u32 sdrSeen, sdrPatched, sdrLen, sdrMainVideo, sdrMainInput, sdrError, mainDpiStock, mainDpi, byeSent, inMsgs, inLastId, setups, starts, stops, focusReq, cfgMsgs, frames, idr, other;
+  u32 sdrSeen, sdrPatched, sdrNoHook, sdrLen, sdrMainVideo, sdrMainInput, sdrError, mainDpiStock, mainDpi, byeSent, inMsgs, inLastId, setups, starts, stops, focusReq, cfgMsgs, frames, idr, other;
   u32 sessionId, setupCodec, lastOtherId, bytes, maxAu, lastTsHi, lastTsLo, sent, sendFail;
   u32 cfgLen, prefixCount, spsCropped, focusChanges, bindReplies, bindReqLen, inputsSent, cmdSeq;
   u32 insetsFile, insets[4], cmdReads, cmdBytes, cmdLines, decodeMode, fullFrame;
@@ -494,8 +494,23 @@ static u8* cl_put_dhu(u8* o,u8* end){
   for(u32 f=2;f<=10;f++){ if(!v[f]) continue; o=cl_field_str(o,end,f,v[f]); if(!o) return 0; }
   return o;
 }
-// out <- 2-byte id + rewritten SDR + cluster video service + cluster input service.
-static u32 cl_rewrite_sdr(const u8* in,u32 n,u8* out,u32 cap){
+// The DisplayManager hook is what shows the phone's cluster stream on the AID. The toolbox (and
+// native/install/install_dm_hook.sh) puts it here and takes it away again with its cpu.conf entry.
+#ifndef KB_DM_LIB_PATH
+#define KB_DM_LIB_PATH "/tsd/lib/aatokombi/libkb_dm.so"
+#endif
+// Whether the cluster display is offered to the phone: only with the hook on the unit. Without it
+// (a unit without an AID, or the libgal installed without libkb_dm.so) nothing could show the
+// stream, and with the display offered the phone would still encode a second one for nothing.
+static u32 cl_hook_installed(){
+  void* f = p_fopen ? p_fopen(KB_DM_LIB_PATH,"r") : 0;
+  if(!f) return 0u;
+  if(p_fclose) p_fclose(f);
+  return 1u;
+}
+// out <- 2-byte id + rewritten SDR, then (with_cluster) the cluster video and cluster input services.
+// Without them the head unit's own services still get the settings' density and identity.
+static u32 cl_rewrite_sdr(const u8* in,u32 n,u8* out,u32 cap,u32 with_cluster){
   u8* o=out; u8* end=out+cap;
   if(n<2) return 0;
   cl_choose_geometry();
@@ -510,6 +525,7 @@ static u32 cl_rewrite_sdr(const u8* in,u32 n,u8* out,u32 cap){
     else { if(o+(i-fs)>end) return 0; for(u32 k=fs;k<i;k++) *o++=p[k]; }
   }
   if(dhu){ o=cl_put_dhu(o,end); if(!o) return 0; }
+  if(!with_cluster) return (u32)(o-out);
   // cluster video
   u8 vc[64], ms[112], sv[128]; u8* q;
   q=vc; q=cl_field_u(q,1,g_geo.res); q=cl_field_u(q,2,CLUSTER_FRAME_RATE);
@@ -587,7 +603,7 @@ static void cluster_flush(){
   static char b[2048]; char* o=b;
   g_clEnd=b+sizeof b-1; g_clCut=0;                 // one byte kept for the final newline
   cl_kv(o,"id=",g_clusterId==0xff?0:g_clusterId);
-  cl_kv(o,"sdr_seen=",g_cl.sdrSeen); cl_kv(o,"sdr_patched=",g_cl.sdrPatched); cl_kv(o,"sdr_len=",g_cl.sdrLen);
+  cl_kv(o,"sdr_seen=",g_cl.sdrSeen); cl_kv(o,"sdr_patched=",g_cl.sdrPatched); cl_kv(o,"sdr_no_hook=",g_cl.sdrNoHook); cl_kv(o,"sdr_len=",g_cl.sdrLen);
   cl_kv(o,"sdr_main_video=",g_cl.sdrMainVideo); cl_kv(o,"sdr_main_input=",g_cl.sdrMainInput);
   cl_kv(o,"sdr_error=",g_cl.sdrError); cl_kv(o,"input_id=",g_clusterInId==0xff?0:g_clusterInId);
   cl_kv(o,"input_msgs=",g_cl.inMsgs); cl_kv(o,"input_last_id=",g_cl.inLastId);
@@ -1404,9 +1420,12 @@ extern "C" __attribute__((used)) int sdr_queue_hook(u32 router,u32 channel,const
   g_cl.sdrSeen++;
   if(g_clusterId!=0xff && g_clusterInId!=0xff && data && len>=2){
     g_cl.sdrMainVideo=0; g_cl.sdrMainInput=0;
-    u32 m=cl_rewrite_sdr(data,len,g_sdrBuf,sizeof g_sdrBuf);
+    u32 hook=cl_hook_installed();
+    if(!hook) g_cl.sdrNoHook++;
+    u32 m=cl_rewrite_sdr(data,len,g_sdrBuf,sizeof g_sdrBuf,hook);
     if(m && g_cl.sdrMainVideo==1){            // exactly one main video sink, else send stock bytes
-      g_cl.sdrPatched++; g_cl.sdrLen=m;
+      if(hook) g_cl.sdrPatched++;
+      g_cl.sdrLen=m;
       cl_flush_soon();
       return q(router,channel,g_sdrBuf,m);
     }

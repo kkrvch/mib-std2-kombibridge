@@ -1,6 +1,6 @@
 # AAtoKombi install via FTP + Telnet
 
-Build the two artifacts from files pulled off the unit, then deploy them over FTP + Telnet only.
+Build the mod from files pulled off the unit, then deploy it over FTP + Telnet only.
 
 **Prerequisites:** `curl`, Docker, and a unit reachable on the network. Replace `{UNIT_IP}`
 throughout (e.g. `10.11.12.118`), pick up one from the network section in toolbox. Telnet/FTP creds 
@@ -20,7 +20,7 @@ needs FTP (download/upload) or Telnet up.
 
 ---
 
-## 1. Download stock GAL + HMI executable, build both artifacts
+## 1. Download stock GAL + HMI executable, build
 
 ```sh
 # Stock GAL (the file we patch).
@@ -32,19 +32,34 @@ curl -sS -u root:root --disable-epsv \
 curl -sS -u root:root --disable-epsv \
      ftp://{UNIT_IP}/tsd/hmi/ifs/MIBHMI.jxe \
      -o MIBHMI.jxe
+
+# DisplayManager files (only for the AA map on the AID): libkb_dm.so takes its addresses from them.
+mkdir -p dm
+curl -sS -u root:root --disable-epsv \
+     ftp://{UNIT_IP}/usr/lib/libOpenMAXAL.so.1 \
+     -o dm/libOpenMAXAL.so.1
+curl -sS -u root:root --disable-epsv \
+     ftp://{UNIT_IP}/tsd/bin/displaymanager/tsd.mibstd2.system.displaymanager \
+     -o dm/tsd.mibstd2.system.displaymanager
 ```
 
 **Before building, review `jar/src/de/aatokombi/Config.java`** and enable the features you want /
-disable the ones you don't (`Navigation.ENABLED`, `Media.ENABLED`, `Media.SHOW_PROGRESS`, `Media.SHOW_COVER_ART`,
+disable the ones you don't (`Navigation.ENABLED`, `Media.ENABLED`, `Media.SHOW_PROGRESS`, `Media.SHOW_COVER_ART`, `ClusterMap.ENABLED`,
 `Advanced.SUPPRESS_NAV_ACTIVE_PLACEHOLDER`, `Advanced.LOG_LEVEL`, …). The flags are compile-time constants, so a
 disabled feature leaves no bytecode behind — you must rebuild the jar after changing them.
 
 ```sh
-# Build both artifacts (all in Docker).
-./build.sh MIBHMI.jxe libext.google.gal.receiver.so
+# Build (all in Docker).
+./build.sh MIBHMI.jxe libext.google.gal.receiver.so DM_DUMP=dm
 # -> dist/AAtoKombi.jar
 # -> dist/libext.google.gal.receiver.so
+# -> dist/libkb_dm.so      (the DisplayManager hook for the AA map on the AID, only with ClusterMap.ENABLED)
+# -> dist/aatokombi.esd    (the AAtoKombi Green Engineering Menu; the toolbox's Enable AAtoKombi installs it)
 ```
+
+**No Active Info Display?** Set `ClusterMap.ENABLED = false` (or build with `CLUSTER_SINK=0`): no
+`libkb_dm.so` is made, and the libgal does not offer the phone a cluster display. Skip the
+DisplayManager files, `DM_DUMP=dm` and every `libkb_dm.so` step below.
 
 Notes:
 - If you already installed the mod once, the GAL path above now holds the *patched* GAL — pull the
@@ -56,13 +71,20 @@ Notes:
 
 ---
 
-## 2. FTP: upload both files to /tmp
+## 2. FTP: upload the files to /tmp
 
 ```sh
 curl -sS -u root:root --disable-epsv -T AAtoKombi.jar \
      ftp://{UNIT_IP}/tmp/AAtoKombi.jar
 curl -sS -u root:root --disable-epsv -T libext.google.gal.receiver.so \
      ftp://{UNIT_IP}/tmp/libext.google.gal.receiver.so
+
+# only for the AA map on the AID: the hook and its installer (scripts from the repo's native/install/)
+curl -sS -u root:root --disable-epsv -T libkb_dm.so ftp://{UNIT_IP}/tmp/libkb_dm.so
+curl -sS -u root:root --disable-epsv -T native/install/install_dm_hook.sh \
+     ftp://{UNIT_IP}/tmp/install_dm_hook.sh
+curl -sS -u root:root --disable-epsv -T native/install/uninstall_dm_hook.sh \
+     ftp://{UNIT_IP}/tmp/uninstall_dm_hook.sh
 ```
 
 ---
@@ -95,6 +117,10 @@ else echo "already patched"; fi
 
 sync
 . /tsd/etc/persistence/esd/scripts/util_mount_ro.sh
+
+# only for the AA map on the AID: the installer checks the hook on this unit before it touches
+# cpu.conf, and changes nothing when the check fails
+sh /tmp/install_dm_hook.sh /tmp/libkb_dm.so
 ```
 
 Reboot the unit.
@@ -112,6 +138,9 @@ cat /dev/shmem/aa_media    # now-playing line (song / artist / album / …)
 # both files end with the line "end"; without it the jar ignores the file (libgal older than the jar)
 ```
 
+With the hook installed, `/dev/shmem/aatokombi-dm.log` must say `libOpenMAXAL layout confirmed`;
+`build differs` there means the hook is inert on this firmware and the cluster keeps the stock map.
+
 What actually renders on the cluster depends on the `Config.java` flags you built with.
 
 ---
@@ -121,6 +150,10 @@ What actually renders on the cluster depends on the `Config.java` flags you buil
 `telnet {UNIT_IP}`, login: `root`, password: `root`
 
 ```sh
+# if the hook is installed: take it out first (upload uninstall_dm_hook.sh to /tmp again after a
+# reboot); it keeps libkb_dm.so and cpu.conf as they are when anything fails
+sh /tmp/uninstall_dm_hook.sh
+
 . /tsd/etc/persistence/esd/scripts/util_mount.sh
 
 # restore stock GAL
